@@ -1,6 +1,6 @@
 # 🧭 Paso a paso: Crear tu cuenta en GitHub, publicar GRATIS en GitHub Pages y obtener tu URL pública
 
-Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) hasta tener este proyecto publicado en internet **100 % gratis**, con candado `HTTPS` y una **URL pública** lista para abrir desde cualquier celular o computadora.
+Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) hasta tener **Ideario Digital** (`./codigo`) publicado en internet **100 % gratis**, con candado `HTTPS` y una **URL pública** lista para abrir desde cualquier celular o computadora.
 
 > 💡 **Costo total:** `$0` (no necesitas tarjeta de crédito).  
 > ⏱️ **Tiempo estimado:** 5 a 10 minutos la primera vez.
@@ -17,7 +17,7 @@ Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) h
 ```text
 1. Crear cuenta gratis en GitHub
         ↓
-2. Crear un repositorio público y vacío
+2. Crear un repositorio público y vacío (o dejar que 'gh' lo cree por ti)
         ↓
 3. Instalar y configurar Git (solo 1 vez)
         ↓
@@ -25,7 +25,7 @@ Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) h
         ↓
 5. Ejecutar el script del proyecto → Opción [2]
         ↓
-6. Activar GitHub Pages en Settings → Pages
+6. Activar GitHub Pages en Settings → Pages (Source: GitHub Actions)
         ↓
 7. ¡Abrir y compartir tu URL pública!
    https://TU-USUARIO.github.io/TU-REPOSITORIO/
@@ -39,13 +39,13 @@ Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) h
 2. Completa los campos que te pide el formulario:
    - **Email (Correo electrónico):** usa un correo al que tengas acceso ahora mismo (te enviarán un código de verificación).
    - **Password (Contraseña):** crea una contraseña segura (mínimo 15 caracteres, o al menos 8 caracteres combinando letras minúsculas y un número).
-   - **Username (Nombre de usuario):** elige un nombre corto, sin espacios ni tildes (por ejemplo, `ana-dev` o `carlos-web`).
-     > ⚠️ **Consejo importante:** Tu nombre de usuario formará parte de tu URL pública: `https://tu-usuario.github.io/...`. Elige algo fácil de leer y compartir.
+   - **Username (Nombre de usuario):** elige un apodo corto, solo con letras, números y guiones simples, sin espacios, puntos ni `@` (por ejemplo, `ana-dev` o `carlos-web`).
+     > ⚠️ **Consejo importante:** Tu **nombre de usuario** es lo que aparece en `https://github.com/tu-usuario` y formará parte de tu URL pública (`https://tu-usuario.github.io/...`). **No lo confundas con tu correo electrónico** (`tu-correo@gmail.com`).
    - **Country/Region:** selecciona tu país.
 3. Pulsa **Create account** y resuelve la verificación de seguridad (rompecabezas visual).
 4. Revisa tu bandeja de entrada (o carpeta de spam), copia el **código de 8 dígitos** que envió GitHub y pégalo en la pantalla de verificación.
 5. Si GitHub te muestra preguntas de personalización o planes, elige siempre la opción gratuita (**Free** / *Continue for free* / *Skip personalization*).
-6. ¡Listo! Ya tienes tu cuenta. **Anota tu nombre de usuario** (lo necesitarás en los siguientes pasos).
+6. ¡Listo! Ya tienes tu cuenta. **Anota tu nombre de usuario (apodo)**, lo necesitarás en los siguientes pasos.
 
 ---
 
@@ -53,18 +53,20 @@ Esta guía te lleva **desde cero absoluto** (sin cuenta previa ni experiencia) h
 
 Un **repositorio** es la carpeta en la nube donde vivirá tu página web.
 
+> 💡 Si vas a usar **GitHub CLI (`gh auth login`)** en el Paso 4, puedes saltarte este paso manual: el script de deploy detectará tu usuario de `gh` y te ofrecerá crear el repositorio público automáticamente.
+
 1. Con tu sesión iniciada en GitHub, entra directamente a **[https://github.com/new](https://github.com/new)** (o haz clic en el botón **`+`** arriba a la derecha → **New repository**).
 2. Completa solo estos campos:
    - **Repository name:** escribe un nombre corto sin espacios, por ejemplo:
      ```text
-     mi-guia-deploy
+     ideario-digital
      ```
      *(Truco pro: si nombras el repositorio exactamente `tu-usuario.github.io`, tu URL final será directamente `https://tu-usuario.github.io/` sin subcarpeta).*
    - **Visibility:** deja marcado **Public** (en cuentas gratuitas, GitHub Pages requiere que el repositorio sea público).
 3. **MUY IMPORTANTE — Deja el repositorio completamente vacío:**
    - **NO** actives *Add a README file*.
    - **NO** selecciones *.gitignore* ni *License*.
-   *(Este proyecto ya trae sus propios archivos `README.md` y `.gitignore`; si agregas otros en GitHub, al subir podría darte un conflicto).*
+   *(Este proyecto ya trae su propio `.gitignore` y el workflow `.github/workflows/deploy-pages.yml`; si agregas archivos iniciales en GitHub, al subir podría darte un conflicto).*
 4. Haz clic en el botón verde **Create repository**.
 
 ---
@@ -127,7 +129,10 @@ gh auth login
 ```
 
 Elige: `GitHub.com` → `HTTPS` → `Yes` (autenticar Git) → `Login with a web browser`.  
-**Ventaja extra:** los scripts de este proyecto detectan `gh` automáticamente y pueden **crear el repositorio y activar GitHub Pages sin que tengas que entrar a la web**.
+**Ventajas extra:** los scripts de este proyecto detectan `gh` automáticamente para:
+- **Rellenar tu usuario real de GitHub** sin riesgo de confundirlo con tu correo.
+- **Comprobar o crear el repositorio público** en GitHub desde la terminal.
+- **Activar GitHub Pages con GitHub Actions** automáticamente al terminar el envío.
 
 ### Opción C — Personal Access Token (funciona en cualquier sistema)
 Si la terminal te pide `Username` y `Password` al hacer `git push`:
@@ -140,14 +145,14 @@ Si la terminal te pide `Username` y `Password` al hacer `git push`:
 6. Baja hasta el final y pulsa **Generate token**.
 7. **Copia el código que empieza con `ghp_...`** (solo se muestra una vez).
 8. Cuando Git te pida:
-   - `Username for 'https://github.com':` escribe tu **usuario de GitHub**.
+   - `Username for 'https://github.com':` escribe tu **usuario de GitHub** (apodo, NO tu correo).
    - `Password for 'https://...@github.com':` **pega el token `ghp_...`** (en la terminal no se ven puntitos ni asteriscos al pegar; es normal, solo presiona `Enter`).
 
 ---
 
 ## Paso 5: Publicar GRATIS en GitHub Pages usando el script del proyecto
 
-Desde la carpeta raíz de este proyecto (donde está `index.html`), ejecuta el asistente de tu sistema operativo:
+Desde la carpeta raíz de este proyecto (donde están las carpetas `codigo/`, `scripts/` y `documentos/`), ejecuta el asistente de tu sistema operativo:
 
 - **Windows (Símbolo del Sistema / doble clic):**
   ```bat
@@ -165,15 +170,19 @@ Desde la carpeta raíz de este proyecto (donde está `index.html`), ejecuta el a
 
 ### Qué responder dentro del asistente
 
-1. En el menú principal, escribe **`2`** y presiona `Enter`:
+1. En el menú principal, escribe **`2`** y presiona `Enter` *(también puedes elegir **`1`** para vista previa local o **`3`** para diagnóstico `--check`)*:
    ```text
    [2] Publicar GRATIS en GitHub Pages y obtener mi URL pública
    ```
 2. Si aún no configuraste tu nombre/correo en Git, el script te los pedirá.
-3. Escribe tu **usuario de GitHub** (ej. `ana-dev`) y el **nombre de tu repositorio** (ej. `mi-guia-deploy`).
-4. Cuando pida un mensaje para el cambio, puedes escribir algo breve (ej. `Primera publicación`) o simplemente presionar **`Enter`** para usar el mensaje automático.
-5. El script ejecutará `git add`, `git commit` y `git push -u origin main`.
-6. Al finalizar, verás en pantalla:
+3. Confirma o escribe tu **usuario de GitHub (NO tu correo)** (ej. `ana-dev`) y el **nombre de tu repositorio** (por defecto `ideario-digital`).
+   - Si tienes sesión activa en `gh`, el script detectará y sugerirá tu usuario automáticamente.
+   - Si escribes por error un correo electrónico con `@` o caracteres no permitidos, el script te avisará al instante y te pedirá corregirlo antes de modificar Git o `codigo/deploy-status.json`.
+   - Si en un intento anterior quedó guardado un remoto `origin` inválido, el script lo detectará y te guiará para repararlo.
+4. Si `gh` está autenticado y el repositorio todavía no existe, te ofrecerá crearlo en público automáticamente (y se detendrá con un mensaje claro si GitHub reporta algún error).
+5. Cuando pida un mensaje para el cambio, puedes escribir algo breve (ej. `Primera publicación`) o simplemente presionar **`Enter`** para usar el mensaje automático.
+6. El script sincronizará `codigo/deploy-status.json` y ejecutará `git add .`, `git commit` y `git push -u origin main`.
+7. Al finalizar, verás en pantalla:
    - Tu **URL pública** resaltada en verde.
    - Copiada automáticamente a tu portapapeles (cuando el sistema lo permite).
    - Guardada en el archivo local **`MI-URL-PUBLICA.txt`** (ignorado por `.gitignore`, solo para tu consulta).
@@ -184,9 +193,9 @@ Desde la carpeta raíz de este proyecto (donde está `index.html`), ejecuta el a
 Si prefieres no instalar Git ahora mismo:
 1. Abre tu repositorio vacío en `https://github.com/TU-USUARIO/TU-REPOSITORIO`.
 2. Haz clic en el enlace **uploading an existing file**.
-3. Arrastra dentro del recuadro los archivos principales del proyecto: `index.html`, `styles.css`, `app.js` (y opcionalmente `README.md`, `GUIA-DEPLOY.md`, `paso_a_paso.md`).
+3. Arrastra dentro del recuadro los archivos que están **dentro de la carpeta `codigo/`**: `index.html`, `styles.css`, `app.js` y `deploy-status.json`.
 4. Baja, deja el mensaje de commit por defecto y haz clic en el botón verde **Commit changes**.
-5. Continúa directamente al **Paso 6** para activar GitHub Pages.
+5. En el **Paso 6**, elige **Deploy from a branch** → **`main`** + **`/ (root)`** → **Save** (porque subiste los archivos de `codigo/` directamente a la raíz del repositorio).
 
 </details>
 
@@ -194,23 +203,20 @@ Si prefieres no instalar Git ahora mismo:
 
 ## Paso 6: Activar GitHub Pages (solo la primera vez)
 
-> *(Si usaste GitHub CLI `gh`, el script ya intentó activar Pages automáticamente; igual puedes abrir el enlace para comprobarlo).*
+> *(Si usaste GitHub CLI `gh`, el script ya intentó activar Pages automáticamente con GitHub Actions; igual puedes abrir el enlace para comprobarlo).*
 
 1. Abre la configuración de Pages de tu repositorio:
    ```text
    https://github.com/TU-USUARIO/TU-REPOSITORIO/settings/pages
    ```
    *(También puedes llegar desde tu repositorio haciendo clic en la pestaña **Settings** → menú izquierdo **Pages**).*
-2. En **Build and deployment → Source**, verifica que diga **Deploy from a branch**.
-3. En **Branch**:
-   - Primer desplegable: selecciona **`main`**.
-   - Segundo desplegable: selecciona **`/ (root)`**.
-   - Haz clic en **Save**.
-4. Espera entre **1 y 2 minutos** mientras GitHub construye y publica tu sitio.
+2. En **Build and deployment → Source**, elige **GitHub Actions** *(recomendado: nuestro archivo `.github/workflows/deploy-pages.yml` publica automáticamente la carpeta `./codigo`)*.
+   - *(Solo usa **Deploy from a branch** → **`main`** + **`/ (root)`** si subiste manualmente los archivos de `codigo/` a la raíz del repositorio sin el workflow).*
+3. Espera entre **1 y 2 minutos** mientras GitHub construye y publica tu sitio.
    - *(Opcional)* Puedes ver el progreso en tiempo real en la pestaña **Actions** de tu repositorio hasta que aparezca un check verde ✔️.
-5. Recarga la página **Settings → Pages**. Arriba aparecerá un recuadro con tu enlace activo:
+4. Recarga la página **Settings → Pages**. Arriba aparecerá un recuadro con tu enlace activo:
    ```text
-   Your site is live at https://tu-usuario.github.io/mi-guia-deploy/
+   Your site is live at https://tu-usuario.github.io/ideario-digital/
    ```
 
 ---
@@ -219,17 +225,17 @@ Si prefieres no instalar Git ahora mismo:
 
 1. Haz clic en **Visit site** o abre tu dirección en el navegador:
    ```text
-   https://tu-usuario.github.io/mi-guia-deploy/
+   https://tu-usuario.github.io/ideario-digital/
    ```
-2. Al abrirla, esta propia página detectará automáticamente que ya está publicada en internet y mostrará un **banner verde en la parte superior** con tu URL real lista para copiar y compartir por WhatsApp, correo o redes sociales.
+2. Al abrirla, la propia aplicación **Ideario Digital** detectará automáticamente que ya está publicada en internet y mostrará el estado **En vivo en GitHub Pages** en la sección de publicación, con tu URL lista para copiar y compartir.
 
 ### ¿Cómo actualizar mi página en el futuro?
 
-Cada vez que modifiques `index.html`, `styles.css` o `app.js`:
+Cada vez que modifiques `codigo/index.html`, `codigo/styles.css` o `codigo/app.js`:
 
 1. Guarda tus cambios.
 2. Vuelve a ejecutar el script de tu sistema y elige nuevamente la opción **`2`**.
-3. El script recordará tu repositorio automáticamente y subirá la nueva versión.
+3. El script recordará tu repositorio automáticamente, actualizará `codigo/deploy-status.json` y subirá la nueva versión.
 4. Espera ~1 minuto y recarga tu URL pública.
 
 ---
@@ -238,7 +244,8 @@ Cada vez que modifiques `index.html`, `styles.css` o `app.js`:
 
 | Qué pasó | Por qué ocurre | Cómo resolverlo |
 | :--- | :--- | :--- |
-| **Error 404 (There isn't a GitHub Pages site here)** | GitHub Pages aún está publicando, el repo es privado o falta `index.html` en la raíz. | Espera 2 minutos, recarga con `Ctrl + Shift + R` y verifica que el repo sea **Public** y que `index.html` esté en minúsculas en la raíz. |
+| **`HTTP 404: Not Found` o `Repository not found`** | Se ingresó un **correo electrónico** (con `@`) en vez del usuario de GitHub, el usuario no coincide con tu sesión de `gh`, o el repositorio todavía no existe. | Usa tu **apodo de GitHub** (sin `@`, ej. `ana-dev`). Ejecuta `--check` para diagnosticar o corrige el remoto directamente con `./scripts/deploy.sh --deploy --user TU-USUARIO --repo TU-REPO` (o vuelve a abrir el menú interactivo para que el script repare `origin`). |
+| **Error 404 (`There isn't a GitHub Pages site here`)** | GitHub Pages aún está publicando, el repo es privado o **Source** no está en **GitHub Actions**. | Espera 2 minutos, recarga con `Ctrl + Shift + R` y verifica que el repo sea **Public**, que **Settings → Pages → Source** esté en **GitHub Actions** y que el workflow en **Actions** esté en verde ✔️. |
 | **`Authentication failed` o rechaza mi contraseña** | GitHub no acepta tu contraseña web en la terminal. | Usa **GitHub CLI (`gh auth login`)** o un **Personal Access Token (`ghp_...`)** (ver [Paso 4](#paso-4-autenticarte-en-github-para-que-git-push-funcione)). |
 | **`rejected` / `Updates were rejected` al hacer push** | Creaste el repositorio marcando *Add a README* y ya tenía un commit inicial en GitHub. | Crea un repositorio nuevo completamente **vacío** o ejecuta `git pull --rebase origin main` y vuelve a correr el script. |
 | **No veo los cambios que acabo de subir** | El navegador guardó la versión anterior en caché. | Haz recarga forzada (`Ctrl + Shift + R` en Windows/Linux o `Cmd + Shift + R` en macOS) o prueba en una ventana de incógnito. |
@@ -249,10 +256,10 @@ Cada vez que modifiques `index.html`, `styles.css` o `app.js`:
 
 ## ✅ Checklist rápido
 
-- [ ] Creé mi cuenta gratuita en [github.com/signup](https://github.com/signup) y verifiqué mi correo.
-- [ ] Creé un repositorio **Public** y **vacío** en [github.com/new](https://github.com/new).
+- [ ] Creé mi cuenta gratuita en [github.com/signup](https://github.com/signup) y anoté mi **nombre de usuario (apodo, NO mi correo)**.
 - [ ] Instalé Git y configuré `user.name` y `user.email`.
 - [ ] Configuré mi acceso a GitHub (navegador, `gh auth login` o Personal Access Token).
+- [ ] Creé un repositorio **Public** y **vacío** en [github.com/new](https://github.com/new) (o dejé que el script lo creara con `gh`).
 - [ ] Ejecuté el script del proyecto y elegí **`[2] Publicar GRATIS en GitHub Pages y obtener mi URL pública`**.
-- [ ] Activé GitHub Pages en **Settings → Pages** (`main` + `/ (root)` → **Save**).
+- [ ] Verifiqué que GitHub Pages esté activo en **Settings → Pages** (**Source: GitHub Actions**).
 - [ ] Abrí mi URL `https://tu-usuario.github.io/tu-repositorio/` y comprobé que funciona.

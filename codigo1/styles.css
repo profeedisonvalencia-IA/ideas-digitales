@@ -1,0 +1,206 @@
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --text: #1c2430;
+  --muted: #526071;
+  --border: #767676;
+  --border-soft: #dce3ec;
+  --accent: #0b57d0;
+  --accent-hover: #0842a0;
+  --danger: #b3261e;
+  --radius: 0.75rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.site-header,
+.container,
+.site-footer {
+  width: min(100% - 2rem, 38rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  padding-block: 2rem 1rem;
+}
+
+.site-header h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.9rem;
+}
+
+.site-header p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  margin-block-end: 1.25rem;
+}
+
+.card h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-block-end: 1rem;
+}
+
+label {
+  font-weight: 600;
+}
+
+input[type="text"],
+button {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+  border-radius: 0.5rem;
+}
+
+input[type="text"] {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+input[type="text"]:user-invalid,
+input[type="text"][aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.hint {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+button {
+  cursor: pointer;
+  padding: 0.65rem 1.1rem;
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-delete {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--border-soft);
+  padding-inline: 0.85rem;
+}
+
+.btn-delete:hover {
+  background: #fdeceb;
+  border-color: var(--danger);
+}
+
+:is(input, button):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.count {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.idea-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.idea-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border-soft);
+  border-radius: 0.5rem;
+}
+
+.idea-check {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 1;
+}
+
+.idea-check input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.idea-check label {
+  font-weight: 400;
+  cursor: pointer;
+  word-break: break-word;
+}
+
+.idea-item.is-done .idea-check label {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.empty-state {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+}
+
+.site-footer {
+  padding-block: 0.5rem 2rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+  text-align: center;
+}
