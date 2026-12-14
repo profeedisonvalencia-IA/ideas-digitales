@@ -1443,7 +1443,11 @@
     if (userInput && userErr) {
       if (userVal && !GH_USER_RE.test(userVal)) {
         userInput.setAttribute('aria-invalid', 'true');
-        userErr.textContent = '⚠ Usa solo letras, números y guiones (sin espacios ni @).';
+        if (userVal.includes('@')) {
+          userErr.textContent = '⚠ Ingresaste un correo electrónico. Escribe tu usuario de GitHub (el apodo en github.com/tu-usuario, sin @ ni dominio).';
+        } else {
+          userErr.textContent = '⚠ Usa solo letras, números y guiones simples (sin espacios, puntos ni @).';
+        }
       } else {
         userInput.removeAttribute('aria-invalid');
         userErr.textContent = '';
@@ -1493,8 +1497,11 @@
       envDescription = `Ejecutándose en <strong>${escapeHtml(window.location.origin)}</strong>.`;
     }
 
+    const manifestUserValid = Boolean(
+      deployManifest?.githubUser && GH_USER_RE.test(String(deployManifest.githubUser).trim())
+    );
     const extraParts = [];
-    if (deployManifest && deployManifest.status === 'deployed' && deployManifest.publicUrl) {
+    if (deployManifest && deployManifest.status === 'deployed' && deployManifest.publicUrl && manifestUserValid) {
       let formattedDate = '';
       if (deployManifest.lastDeployAt) {
         try {
@@ -1509,7 +1516,7 @@
       extraParts.push(
         `Último deploy registrado: <strong>${escapeHtml(deployManifest.githubUser)}/${escapeHtml(deployManifest.repoName)}</strong>${formattedDate ? ` (${escapeHtml(formattedDate)})` : ''}.`
       );
-    } else if (deployManifest && deployManifest.status === 'configured' && deployManifest.githubUser) {
+    } else if (deployManifest && deployManifest.status === 'configured' && manifestUserValid) {
       extraParts.push(
         `Cuenta preparada desde script: <strong>${escapeHtml(deployManifest.githubUser)}/${escapeHtml(deployManifest.repoName)}</strong>. Falta ejecutar <code>--deploy</code>.`
       );
@@ -1518,12 +1525,12 @@
     summary.innerHTML = [envDescription, ...extraParts].join(' ');
 
     const linkButtons = [];
-    if (deployManifest?.publicUrl) {
+    if (deployManifest?.publicUrl && manifestUserValid) {
       linkButtons.push(
         `<a class="btn btn-primary btn-sm" href="${escapeHtml(deployManifest.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir sitio publicado</a>`
       );
     }
-    if (deployManifest?.repoUrl && deployManifest.repoUrl.startsWith('http')) {
+    if (deployManifest?.repoUrl && deployManifest.repoUrl.startsWith('http') && manifestUserValid) {
       linkButtons.push(
         `<a class="btn btn-ghost btn-sm" href="${escapeHtml(deployManifest.repoUrl)}" target="_blank" rel="noopener noreferrer">Ver repositorio</a>`
       );

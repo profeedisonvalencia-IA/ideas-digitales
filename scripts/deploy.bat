@@ -265,7 +265,19 @@ if %ERRORLEVEL%==0 (
 set "CHECK_REMOTE="
 for /f "delims=" %%i in ('git remote get-url origin 2^>nul') do set "CHECK_REMOTE=%%i"
 if not "!CHECK_REMOTE!"=="" (
-    echo   [OK] Remoto Git 'origin': !CHECK_REMOTE!
+    echo !CHECK_REMOTE! | findstr "@" >nul
+    if !ERRORLEVEL!==0 (
+        echo !CHECK_REMOTE! | findstr /i "^git@" >nul
+        if not !ERRORLEVEL!==0 (
+            echo   [ERROR] Remoto Git 'origin' contiene un correo o usuario invalido: !CHECK_REMOTE!
+            echo           Corrige con: scripts\deploy.bat --deploy --user ^<tu-usuario^> --repo ideario-digital
+            set "CHECK_ERR=1"
+        ) else (
+            echo   [OK] Remoto Git 'origin': !CHECK_REMOTE!
+        )
+    ) else (
+        echo   [OK] Remoto Git 'origin': !CHECK_REMOTE!
+    )
 ) else (
     echo   [INFO] Remoto Git 'origin' aun no configurado
 )
@@ -368,10 +380,14 @@ if "!GIT_EMAIL!"=="" (
 )
 
 set "GH_READY=0"
+set "GH_AUTH_USER="
 where gh >nul 2>nul
 if %ERRORLEVEL%==0 (
     gh auth status >nul 2>nul
-    if %ERRORLEVEL%==0 set "GH_READY=1"
+    if %ERRORLEVEL%==0 (
+        set "GH_READY=1"
+        call :DETECT_GH_USER
+    )
 )
 
 set "REMOTE_URL="
@@ -379,41 +395,38 @@ for /f "delims=" %%i in ('git remote get-url origin 2^>nul') do set "REMOTE_URL=
 
 set "GH_USER=!CFG_USER!"
 set "GH_REPO=!CFG_REPO!"
+if not "!GH_USER!"=="" (
+    call :VALIDATE_GH_USER "!GH_USER!" 1
+    if not !ERRORLEVEL!==0 set "GH_USER="
+)
+if "!GH_USER!"=="" if not "!GH_AUTH_USER!"=="" set "GH_USER=!GH_AUTH_USER!"
 
 if "!REMOTE_URL!"=="" (
     echo.
     echo [2/6] Conectando tu proyecto con GitHub...
     if "!NON_INTERACTIVE!"=="0" (
-        echo Antes de continuar, crea un repositorio PUBLICO y VACIO en https://github.com/new
-        echo (No marques "Add a README").
-        echo.
-        if not "!GH_USER!"=="" (
-            set "INPUT_USER="
-            set /p "INPUT_USER=Usuario de GitHub [!GH_USER!]: "
-            if not "!INPUT_USER!"=="" set "GH_USER=!INPUT_USER!"
-        ) else (
-            set /p "GH_USER=Escribe tu usuario de GitHub (ej. ana-dev): "
+        if not "!GH_READY!"=="1" (
+            echo Antes de continuar, crea un repositorio PUBLICO y VACIO en https://github.com/new
+            echo (No marques "Add a README"^).
+            echo.
         )
-        set "INPUT_REPO="
-        set /p "INPUT_REPO=Nombre de tu repositorio [!GH_REPO!]: "
-        if not "!INPUT_REPO!"=="" set "GH_REPO=!INPUT_REPO!"
+        if not "!GH_AUTH_USER!"=="" (
+            echo Usuario detectado automaticamente desde GitHub CLI ^(gh^): !GH_AUTH_USER!
+        )
     )
 
-    if "!GH_USER!"=="" (
-        echo [ERROR] El usuario de GitHub no puede estar vacio.
-        if "!NON_INTERACTIVE!"=="0" pause
-        exit /b 1
-    )
-    if "!GH_REPO!"=="" (
-        echo [ERROR] El nombre del repositorio no puede estar vacio.
+    call :ASK_VALID_USER_REPO
+    if not !ERRORLEVEL!==0 (
         if "!NON_INTERACTIVE!"=="0" pause
         exit /b 1
     )
 
     if "!GH_READY!"=="1" if "!NON_INTERACTIVE!"=="0" (
-        set "CREATE_GH=N"
-        set /p "CREATE_GH=Se detecto GitHub CLI autenticado. Crear '!GH_USER!/!GH_REPO!' automaticamente? (s/N): "
-        if /i "!CREATE_GH!"=="S" gh repo create "!GH_USER!/!GH_REPO!" --public
+        call :ENSURE_GH_REPO
+        if not !ERRORLEVEL!==0 (
+            pause
+            exit /b 1
+        )
     )
 
     set "REMOTE_URL=https://github.com/!GH_USER!/!GH_REPO!.git"
@@ -421,6 +434,8 @@ if "!REMOTE_URL!"=="" (
     echo Repositorio remoto configurado: !REMOTE_URL!
 ) else (
     echo [2/6] Repositorio remoto ya configurado: !REMOTE_URL!
+    set "REM_USER="
+    set "REM_REPO="
     echo !REMOTE_URL! | findstr /i "github.com" >nul
     if !ERRORLEVEL!==0 (
         set "CLEAN_URL=!REMOTE_URL:https://github.com/=!"
@@ -428,16 +443,65 @@ if "!REMOTE_URL!"=="" (
         set "CLEAN_URL=!CLEAN_URL:git@github.com:=!"
         set "CLEAN_URL=!CLEAN_URL:.git=!"
         for /f "tokens=1,2 delims=/" %%a in ("!CLEAN_URL!") do (
-            if not "%%a"=="" set "GH_USER=%%a"
-            if not "%%b"=="" set "GH_REPO=%%b"
+            if not "%%a"=="" set "REM_USER=%%a"
+            if not "%%b"=="" set "REM_REPO=%%b"
         )
     )
-    if not "!CLI_USER!"=="" if not "!CLI_REPO!"=="" (
+    if not "!CLI_USER!"=="" (
         set "GH_USER=!CLI_USER!"
-        set "GH_REPO=!CLI_REPO!"
+        if not "!CLI_REPO!"=="" (
+            set "GH_REPO=!CLI_REPO!"
+        ) else if not "!REM_REPO!"=="" (
+            set "GH_REPO=!REM_REPO!"
+        )
+        call :VALIDATE_GH_USER "!GH_USER!" 0
+        if not !ERRORLEVEL!==0 (
+            if "!NON_INTERACTIVE!"=="0" pause
+            exit /b 1
+        )
+        call :VALIDATE_GH_REPO "!GH_REPO!" 0
+        if not !ERRORLEVEL!==0 (
+            if "!NON_INTERACTIVE!"=="0" pause
+            exit /b 1
+        )
+        if "!GH_READY!"=="1" if "!NON_INTERACTIVE!"=="0" (
+            call :ENSURE_GH_REPO
+            if not !ERRORLEVEL!==0 (
+                pause
+                exit /b 1
+            )
+        )
         set "REMOTE_URL=https://github.com/!GH_USER!/!GH_REPO!.git"
         git remote set-url origin "!REMOTE_URL!"
         echo Remoto actualizado con tus parametros: !REMOTE_URL!
+    ) else (
+        set "GH_USER=!REM_USER!"
+        set "GH_REPO=!REM_REPO!"
+        call :VALIDATE_GH_USER "!GH_USER!" 0
+        if not !ERRORLEVEL!==0 (
+            echo [AVISO] El remoto actual 'origin' contiene un usuario invalido ^(!REMOTE_URL!^).
+            if "!NON_INTERACTIVE!"=="1" (
+                echo Corrige ejecutando: scripts\deploy.bat --deploy --user ^<tu-usuario^> --repo !REM_REPO!
+                exit /b 1
+            )
+            set "GH_USER=!GH_AUTH_USER!"
+            if "!GH_REPO!"=="" set "GH_REPO=ideario-digital"
+            call :ASK_VALID_USER_REPO
+            if not !ERRORLEVEL!==0 (
+                pause
+                exit /b 1
+            )
+            if "!GH_READY!"=="1" (
+                call :ENSURE_GH_REPO
+                if not !ERRORLEVEL!==0 (
+                    pause
+                    exit /b 1
+                )
+            )
+            set "REMOTE_URL=https://github.com/!GH_USER!/!GH_REPO!.git"
+            git remote set-url origin "!REMOTE_URL!"
+            echo Remoto corregido: !REMOTE_URL!
+        )
     )
 )
 
@@ -483,11 +547,20 @@ echo (Si se abre una ventana del navegador para iniciar sesion en GitHub, acepta
 git push -u origin main
 if not %ERRORLEVEL%==0 (
     echo.
-    echo [ERROR] No se pudo subir el codigo a GitHub.
+    echo [ERROR] No se pudo subir el codigo a GitHub ^(!REMOTE_URL!^).
+    if "!GH_READY!"=="1" if not "!GH_AUTH_USER!"=="" (
+        if /i not "!GH_USER!"=="!GH_AUTH_USER!" (
+            echo Causa probable: tu sesion de 'gh' pertenece a '!GH_AUTH_USER!', no a '!GH_USER!'.
+            echo   Corrige con: scripts\deploy.bat --deploy --user !GH_AUTH_USER! --repo !GH_REPO!
+        )
+    )
+    echo.
     echo Verifica que:
-    echo   - El repositorio "!GH_REPO!" ya exista en tu cuenta "!GH_USER!"
-    echo   - Hayas iniciado sesion correctamente en GitHub
-    echo   - Tengas conexion a internet
+    echo   1. El repositorio "!GH_REPO!" exista en https://github.com/!GH_USER!/!GH_REPO! ^(publico y vacio^)
+    echo   2. El usuario "!GH_USER!" sea tu apodo de GitHub ^(NO tu correo electronico^)
+    echo   3. Hayas iniciado sesion correctamente ^('gh auth login' o Token HTTPS^)
+    echo   4. Para cambiar usuario o repo: scripts\deploy.bat --deploy --user ^<tu-usuario^> --repo ^<tu-repo^>
+    echo   5. Si el repo ya tenia archivos ^(ej. README^), ejecuta antes: git pull --rebase origin main
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )
@@ -561,6 +634,115 @@ exit /b 0
 REM ============================================================================
 REM SUBRUTINAS AUXILIARES (lectura/escritura de JSON compartido con ./codigo)
 REM ============================================================================
+:DETECT_GH_USER
+for /f "delims=" %%u in ('gh api user --jq .login 2^>nul') do set "GH_AUTH_USER=%%u"
+exit /b 0
+
+:VALIDATE_GH_USER
+set "VAL_U=%~1"
+set "VAL_QUIET=%~2"
+if "!VAL_U!"=="" (
+    if not "!VAL_QUIET!"=="1" echo [ERROR] El usuario de GitHub no puede estar vacio.
+    exit /b 1
+)
+echo !VAL_U! | findstr "@" >nul
+if !ERRORLEVEL!==0 (
+    if not "!VAL_QUIET!"=="1" (
+        echo.
+        echo [ERROR] '!VAL_U!' parece un correo electronico, no un usuario de GitHub.
+        echo   -^> Escribe tu apodo de GitHub ^(el que aparece en https://github.com/tu-usuario, sin '@' ni dominio^).
+        if not "!GH_AUTH_USER!"=="" echo   Sugerencia: tu sesion activa en GitHub CLI ^(gh^) es '!GH_AUTH_USER!'.
+        echo.
+    )
+    exit /b 1
+)
+echo !VAL_U! | findstr /r "^[A-Za-z0-9][A-Za-z0-9-]*$" >nul
+if not !ERRORLEVEL!==0 (
+    if not "!VAL_QUIET!"=="1" (
+        echo.
+        echo [ERROR] '!VAL_U!' no es un usuario valido de GitHub.
+        echo   -^> Usa solo letras, numeros y guiones simples ^(sin espacios, puntos ni '@'^).
+        if not "!GH_AUTH_USER!"=="" echo   Sugerencia: tu sesion activa en GitHub CLI ^(gh^) es '!GH_AUTH_USER!'.
+        echo.
+    )
+    exit /b 1
+)
+exit /b 0
+
+:VALIDATE_GH_REPO
+set "VAL_R=%~1"
+set "VAL_QUIET=%~2"
+if "!VAL_R!"=="" (
+    if not "!VAL_QUIET!"=="1" echo [ERROR] El nombre del repositorio no puede estar vacio.
+    exit /b 1
+)
+echo !VAL_R! | findstr /r "^[A-Za-z0-9._-][A-Za-z0-9._-]*$" >nul
+if not !ERRORLEVEL!==0 (
+    if not "!VAL_QUIET!"=="1" (
+        echo.
+        echo [ERROR] '!VAL_R!' no es un nombre de repositorio valido en GitHub.
+        echo   -^> Usa solo letras, numeros, puntos, guiones ^(-^) o guiones bajos ^(_^), sin espacios ni '/'.
+        echo.
+    )
+    exit /b 1
+)
+exit /b 0
+
+:ASK_VALID_USER_REPO
+if "!NON_INTERACTIVE!"=="1" (
+    call :VALIDATE_GH_USER "!GH_USER!" 0
+    if not !ERRORLEVEL!==0 exit /b 1
+    call :VALIDATE_GH_REPO "!GH_REPO!" 0
+    if not !ERRORLEVEL!==0 exit /b 1
+    exit /b 0
+)
+:LOOP_USER
+if not "!GH_USER!"=="" (
+    set "INPUT_USER="
+    set /p "INPUT_USER=Usuario de GitHub (NO tu correo) [!GH_USER!]: "
+    if not "!INPUT_USER!"=="" set "GH_USER=!INPUT_USER!"
+) else (
+    set /p "GH_USER=Escribe tu usuario de GitHub (NO tu correo; ej. ana-dev): "
+)
+call :VALIDATE_GH_USER "!GH_USER!" 0
+if not !ERRORLEVEL!==0 (
+    set "GH_USER=!GH_AUTH_USER!"
+    goto LOOP_USER
+)
+:LOOP_REPO
+set "INPUT_REPO="
+set /p "INPUT_REPO=Nombre de tu repositorio [!GH_REPO!]: "
+if not "!INPUT_REPO!"=="" set "GH_REPO=!INPUT_REPO!"
+call :VALIDATE_GH_REPO "!GH_REPO!" 0
+if not !ERRORLEVEL!==0 (
+    set "GH_REPO=ideario-digital"
+    goto LOOP_REPO
+)
+exit /b 0
+
+:ENSURE_GH_REPO
+gh repo view "!GH_USER!/!GH_REPO!" >nul 2>nul
+if !ERRORLEVEL!==0 (
+    echo El repositorio '!GH_USER!/!GH_REPO!' ya existe en GitHub. Lo conectaremos directamente.
+    exit /b 0
+)
+if not "!GH_AUTH_USER!"=="" (
+    if /i not "!GH_USER!"=="!GH_AUTH_USER!" (
+        echo [AVISO] Estas autenticado en 'gh' como '!GH_AUTH_USER!', pero indicaste '!GH_USER!'.
+    )
+)
+set "CREATE_GH=S"
+set /p "CREATE_GH=Se detecto GitHub CLI autenticado. Crear repo publico '!GH_USER!/!GH_REPO!' automaticamente? (S/n): "
+if /i "!CREATE_GH!"=="N" exit /b 0
+gh repo create "!GH_USER!/!GH_REPO!" --public
+if not !ERRORLEVEL!==0 (
+    echo.
+    echo [ERROR] No se pudo crear el repositorio '!GH_USER!/!GH_REPO!' en GitHub.
+    echo Verifica que '!GH_USER!' sea tu usuario real de GitHub o crealo manualmente en https://github.com/new
+    exit /b 1
+)
+exit /b 0
+
 :LOAD_CONFIG_FILE
 if not exist "%~1" exit /b 0
 where powershell >nul 2>nul

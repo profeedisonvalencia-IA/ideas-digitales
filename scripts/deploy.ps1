@@ -104,6 +104,217 @@ function Read-JsonFileSafe {
     }
 }
 
+function Test-ValidGitHubUser {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    if ($Value -match "--") { return $false }
+    return ($Value -cmatch "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+}
+
+function ConvertTo-NormalizedGitHubUser {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return "" }
+    $v = $Raw.Trim()
+    if ($v -match "^https?://(?:www\.)?github\.com/([^/]+)") {
+        $v = $Matches[1]
+    }
+    elseif ($v -match "^(?:www\.)?github\.com/([^/]+)") {
+        $v = $Matches[1]
+    }
+    if ($v.StartsWith("@") -and ($v -notmatch "@.+\.")) {
+        $v = $v.Substring(1)
+    }
+    return $v
+}
+
+function Write-InvalidGitHubUserError {
+    param(
+        [string]$BadUser,
+        [string]$DetectedUser = ""
+    )
+    Write-Host ""
+    if ([string]::IsNullOrWhiteSpace($BadUser)) {
+        Write-Host "[ERROR] El usuario de GitHub no puede estar vacío." -ForegroundColor Red
+    }
+    elseif ($BadUser.Contains("@")) {
+        Write-Host "[ERROR] '$BadUser' parece un correo electrónico, no un usuario de GitHub." -ForegroundColor Red
+        Write-Host "  -> Aquí debes escribir tu nombre de usuario (apodo corto) de GitHub," -ForegroundColor Yellow
+        Write-Host "     el que aparece en tu perfil: https://github.com/tu-usuario" -ForegroundColor Yellow
+        Write-Host "     (sin '@', sin puntos y sin dominio de correo como '@gmail.com')." -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "[ERROR] '$BadUser' no es un usuario válido de GitHub." -ForegroundColor Red
+        Write-Host "  -> Usa solo letras, números y guiones simples (máx. 39 caracteres," -ForegroundColor Yellow
+        Write-Host "     sin espacios, puntos, '@', ni guiones al inicio o al final)." -ForegroundColor Yellow
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DetectedUser)) {
+        Write-Host "  Sugerencia: tu sesión activa en GitHub CLI (gh) es '$DetectedUser'." -ForegroundColor Green
+    }
+    Write-Host ""
+}
+
+function Test-ValidGitHubRepo {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    if ($Value -eq "." -or $Value -eq ".." -or $Value.Length -gt 100) { return $false }
+    return ($Value -cmatch "^[A-Za-z0-9._-]+$")
+}
+
+function ConvertTo-NormalizedGitHubRepo {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return "" }
+    $v = $Raw.Trim()
+    if ($v -match "github\.com[:/][^/]+/([^/]+)$") {
+        $v = $Matches[1]
+    }
+    $v = $v -replace "\.git$", ""
+    $v = $v.TrimEnd("/")
+    return $v
+}
+
+function Write-InvalidGitHubRepoError {
+    param([string]$BadRepo)
+    Write-Host ""
+    if ([string]::IsNullOrWhiteSpace($BadRepo)) {
+        Write-Host "[ERROR] El nombre del repositorio no puede estar vacío." -ForegroundColor Red
+    }
+    else {
+        Write-Host "[ERROR] '$BadRepo' no es un nombre de repositorio válido en GitHub." -ForegroundColor Red
+        Write-Host "  -> Usa solo letras, números, puntos, guiones (-) o guiones bajos (_), sin espacios ni '/'." -ForegroundColor Yellow
+    }
+    Write-Host ""
+}
+
+function Get-GhAuthUser {
+    if (-not (Test-CommandExists "gh")) { return "" }
+    try {
+        $statusText = (gh auth status 2>&1 | Out-String)
+        if ($statusText -match "Logged in to \S+\s+(?:account|as)\s+([A-Za-z0-9-]+)") {
+            $u = $Matches[1].Trim()
+            if (Test-ValidGitHubUser $u) { return $u }
+        }
+        $apiUser = (gh api user --jq .login 2>$null | Out-String).Trim()
+        if (Test-ValidGitHubUser $apiUser) { return $apiUser }
+    }
+    catch {
+        return ""
+    }
+    return ""
+}
+
+function Read-ValidGitHubTarget {
+    param(
+        [string]$InitialUser,
+        [string]$InitialRepo,
+        [string]$DetectedUser
+    )
+    $defaultUser = if (Test-ValidGitHubUser $InitialUser) { $InitialUser } else { $DetectedUser }
+    $defaultRepo = if (Test-ValidGitHubRepo $InitialRepo) { $InitialRepo } else { "ideario-digital" }
+
+    if ($NonInteractive) {
+        $u = ConvertTo-NormalizedGitHubUser $(if (-not [string]::IsNullOrWhiteSpace($InitialUser)) { $InitialUser } else { $DetectedUser })
+        $r = ConvertTo-NormalizedGitHubRepo $(if (-not [string]::IsNullOrWhiteSpace($InitialRepo)) { $InitialRepo } else { "ideario-digital" })
+        if (-not (Test-ValidGitHubUser $u)) {
+            Write-InvalidGitHubUserError -BadUser $u -DetectedUser $DetectedUser
+            exit 1
+        }
+        if (-not (Test-ValidGitHubRepo $r)) {
+            Write-InvalidGitHubRepoError -BadRepo $r
+            exit 1
+        }
+        return [PSCustomObject]@{ User = $u; Repo = $r }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($DetectedUser)) {
+        Write-Host "Usuario detectado automáticamente desde GitHub CLI (gh): $DetectedUser" -ForegroundColor Green
+    }
+
+    $finalUser = ""
+    while ($true) {
+        if (-not [string]::IsNullOrWhiteSpace($defaultUser)) {
+            $rawUser = (Read-Host "Usuario de GitHub (NO tu correo) [$defaultUser]").Trim()
+            if ([string]::IsNullOrWhiteSpace($rawUser)) { $rawUser = $defaultUser }
+        }
+        else {
+            $rawUser = (Read-Host "Escribe tu usuario de GitHub (NO tu correo; ej. ana-dev)").Trim()
+        }
+        $normUser = ConvertTo-NormalizedGitHubUser $rawUser
+        if (Test-ValidGitHubUser $normUser) {
+            if ($normUser -ne $rawUser) {
+                Write-Host "[INFO] Normalizado a usuario de GitHub: '$normUser'" -ForegroundColor Cyan
+            }
+            $finalUser = $normUser
+            break
+        }
+        Write-InvalidGitHubUserError -BadUser $rawUser -DetectedUser $DetectedUser
+    }
+
+    $finalRepo = ""
+    while ($true) {
+        $rawRepo = (Read-Host "Nombre de tu repositorio [$defaultRepo]").Trim()
+        if ([string]::IsNullOrWhiteSpace($rawRepo)) { $rawRepo = $defaultRepo }
+        $normRepo = ConvertTo-NormalizedGitHubRepo $rawRepo
+        if (Test-ValidGitHubRepo $normRepo) {
+            if ($normRepo -ne $rawRepo) {
+                Write-Host "[INFO] Normalizado a nombre de repositorio: '$normRepo'" -ForegroundColor Cyan
+            }
+            $finalRepo = $normRepo
+            break
+        }
+        Write-InvalidGitHubRepoError -BadRepo $rawRepo
+    }
+
+    return [PSCustomObject]@{ User = $finalUser; Repo = $finalRepo }
+}
+
+function Confirm-GhRepoExistsOrCreate {
+    param(
+        [string]$GhUser,
+        [string]$GhRepo,
+        [string]$AuthUser
+    )
+    gh repo view "$GhUser/$GhRepo" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "El repositorio '$GhUser/$GhRepo' ya existe en GitHub. Lo conectaremos directamente." -ForegroundColor Green
+        return $true
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($AuthUser) -and ($GhUser -ine $AuthUser)) {
+        Write-Host "[AVISO] Estás autenticado en 'gh' como '$AuthUser', pero indicaste '$GhUser'." -ForegroundColor Yellow
+        Write-Host "        Si '$GhUser' no es una organización donde tengas permisos, GitHub rechazará la creación." -ForegroundColor Yellow
+    }
+
+    $createNow = Read-Host "Se detectó GitHub CLI (gh) autenticado. ¿Crear el repo público '$GhUser/$GhRepo' automáticamente? (S/n)"
+    if ([string]::IsNullOrWhiteSpace($createNow) -or ($createNow -match "^[sSyY]")) {
+        $ghOutput = (gh repo create "$GhUser/$GhRepo" --public 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Repositorio '$GhUser/$GhRepo' creado correctamente en GitHub." -ForegroundColor Green
+            return $true
+        }
+        if ($ghOutput -match "already exists") {
+            Write-Host "El repositorio '$GhUser/$GhRepo' ya existía en GitHub. Continuando..." -ForegroundColor Green
+            return $true
+        }
+        Write-Host ""
+        Write-Host "[ERROR] No se pudo crear el repositorio '$GhUser/$GhRepo' en GitHub." -ForegroundColor Red
+        Write-Host "Detalle de GitHub CLI: $ghOutput" -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "Cómo solucionarlo:"
+        if (-not [string]::IsNullOrWhiteSpace($AuthUser) -and ($GhUser -ine $AuthUser)) {
+            Write-Host "  1. Tu sesión de 'gh' pertenece a '$AuthUser', no a '$GhUser'."
+            Write-Host "     Vuelve a ejecutar con tu usuario real:"
+            Write-Host "       powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User $AuthUser -Repo $GhRepo"
+        }
+        else {
+            Write-Host "  1. Verifica que '$GhUser' sea exactamente tu usuario de GitHub (https://github.com/$GhUser)."
+        }
+        Write-Host "  2. También puedes crearlo manualmente en https://github.com/new (público y vacío) y volver a ejecutar este script."
+        Write-Host "  3. Si tu sesión expiró, ejecuta: gh auth login"
+        return $false
+    }
+    return $true
+}
+
 function Get-SavedConfig {
     $cfgObj = Read-JsonFileSafe -Path $ConfigFile
     $statusObj = Read-JsonFileSafe -Path $StatusFile
@@ -125,6 +336,9 @@ function Get-SavedConfig {
         if ($savedPort -eq 8000 -and $statusObj.port) { $savedPort = [int]$statusObj.port }
         if ([string]::IsNullOrWhiteSpace($savedMsg) -and $statusObj.lastCommitMessage) { $savedMsg = [string]$statusObj.lastCommitMessage }
     }
+
+    if (-not (Test-ValidGitHubUser $savedUser)) { $savedUser = "" }
+    if (-not (Test-ValidGitHubRepo $savedRepo)) { $savedRepo = "" }
 
     if (-not [string]::IsNullOrWhiteSpace($User)) { $savedUser = $User.Trim() }
     if (-not [string]::IsNullOrWhiteSpace($Repo)) { $savedRepo = $Repo.Trim() }
@@ -250,7 +464,13 @@ function Invoke-Diagnostics {
 
     if (Test-CommandExists "gh") {
         if (Test-GhAuthenticated) {
-            Write-Host "  [OK] GitHub CLI (gh) instalado y autenticado" -ForegroundColor Green
+            $ghDiagUser = Get-GhAuthUser
+            if (-not [string]::IsNullOrWhiteSpace($ghDiagUser)) {
+                Write-Host "  [OK] GitHub CLI (gh) instalado y autenticado como '$ghDiagUser'" -ForegroundColor Green
+            }
+            else {
+                Write-Host "  [OK] GitHub CLI (gh) instalado y autenticado" -ForegroundColor Green
+            }
         }
         else {
             Write-Host "  [AVISO] GitHub CLI (gh) instalado pero sin sesión ('gh auth login')" -ForegroundColor Yellow
@@ -262,7 +482,25 @@ function Invoke-Diagnostics {
 
     $remoteUrl = (git remote get-url origin 2>$null)
     if (-not [string]::IsNullOrWhiteSpace($remoteUrl)) {
-        Write-Host "  [OK] Remoto Git 'origin': $remoteUrl" -ForegroundColor Green
+        if ($remoteUrl -match "github\.com[:/]([^/]+)/([^/]+)$") {
+            $diagUser = $Matches[1]
+            $diagRepo = ($Matches[2] -replace "\.git$", "")
+            if (-not (Test-ValidGitHubUser $diagUser)) {
+                Write-Host "  [ERROR] Remoto Git 'origin' contiene un usuario inválido ('$diagUser'): $remoteUrl" -ForegroundColor Red
+                Write-Host "          Corrige con: powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User <tu-usuario> -Repo $diagRepo" -ForegroundColor Yellow
+                $allOk = $false
+            }
+            elseif (-not (Test-ValidGitHubRepo $diagRepo)) {
+                Write-Host "  [ERROR] Remoto Git 'origin' contiene un repositorio inválido ('$diagRepo'): $remoteUrl" -ForegroundColor Red
+                $allOk = $false
+            }
+            else {
+                Write-Host "  [OK] Remoto Git 'origin': $remoteUrl" -ForegroundColor Green
+            }
+        }
+        else {
+            Write-Host "  [OK] Remoto Git 'origin': $remoteUrl" -ForegroundColor Green
+        }
     }
     else {
         Write-Host "  [INFO] Remoto Git 'origin' aún no configurado" -ForegroundColor DarkGray
@@ -331,6 +569,25 @@ function Invoke-GitHubDeploy {
         exit 1
     }
 
+    if (-not [string]::IsNullOrWhiteSpace($User)) {
+        $normCliUser = ConvertTo-NormalizedGitHubUser $User
+        if (-not (Test-ValidGitHubUser $normCliUser)) {
+            Write-InvalidGitHubUserError -BadUser $User
+            exit 1
+        }
+        $User = $normCliUser
+        $Config.User = $normCliUser
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Repo)) {
+        $normCliRepo = ConvertTo-NormalizedGitHubRepo $Repo
+        if (-not (Test-ValidGitHubRepo $normCliRepo)) {
+            Write-InvalidGitHubRepoError -BadRepo $Repo
+            exit 1
+        }
+        $Repo = $normCliRepo
+        $Config.Repo = $normCliRepo
+    }
+
     if (-not (Test-CommandExists "git")) {
         Write-Host "[ERROR] Git no está instalado en tu Windows." -ForegroundColor Red
         Write-Host "Descárgalo gratis desde: https://git-scm.com/downloads" -ForegroundColor Yellow
@@ -385,36 +642,24 @@ function Invoke-GitHubDeploy {
     $ghUser = $Config.User
     $ghRepo = $Config.Repo
     $ghReady = Test-GhAuthenticated
+    $ghAuthUser = if ($ghReady) { Get-GhAuthUser } else { "" }
 
     if ([string]::IsNullOrWhiteSpace($remoteUrl)) {
         Write-Host ""
         Write-Host "[2/6] Conectando tu proyecto con GitHub..." -ForegroundColor Cyan
-        if (-not $NonInteractive) {
+        if ((-not $NonInteractive) -and (-not $ghReady)) {
             Write-Host "Antes de continuar, crea un repositorio PÚBLICO y VACÍO en: https://github.com/new" -ForegroundColor Yellow
             Write-Host "(No marques 'Add a README')."
             Write-Host ""
-
-            if (-not [string]::IsNullOrWhiteSpace($ghUser)) {
-                $inputUser = (Read-Host "Usuario de GitHub [$ghUser]").Trim()
-                if (-not [string]::IsNullOrWhiteSpace($inputUser)) { $ghUser = $inputUser }
-            }
-            else {
-                $ghUser = (Read-Host "Escribe tu usuario de GitHub (ej. ana-dev)").Trim()
-            }
-
-            $inputRepo = (Read-Host "Nombre de tu repositorio [$ghRepo]").Trim()
-            if (-not [string]::IsNullOrWhiteSpace($inputRepo)) { $ghRepo = $inputRepo }
         }
 
-        if ([string]::IsNullOrWhiteSpace($ghUser) -or [string]::IsNullOrWhiteSpace($ghRepo)) {
-            Write-Host "[ERROR] Tanto el usuario como el repositorio son obligatorios." -ForegroundColor Red
-            exit 1
-        }
+        $target = Read-ValidGitHubTarget -InitialUser $ghUser -InitialRepo $ghRepo -DetectedUser $ghAuthUser
+        $ghUser = $target.User
+        $ghRepo = $target.Repo
 
         if ($ghReady -and (-not $NonInteractive)) {
-            $createNow = Read-Host "Se detectó GitHub CLI (gh) autenticado. ¿Crear el repo '$ghUser/$ghRepo' automáticamente? (s/N)"
-            if ($createNow -match "^[sSyY]") {
-                gh repo create "$ghUser/$ghRepo" --public 2>$null
+            if (-not (Confirm-GhRepoExistsOrCreate -GhUser $ghUser -GhRepo $ghRepo -AuthUser $ghAuthUser)) {
+                exit 1
             }
         }
 
@@ -424,16 +669,63 @@ function Invoke-GitHubDeploy {
     }
     else {
         Write-Host "[2/6] Remoto ya configurado: $remoteUrl" -ForegroundColor Cyan
-        if ($remoteUrl -match "github\.com[:/]([^/]+)/([^/.]+)") {
-            $ghUser = $Matches[1]
-            $ghRepo = $Matches[2]
+        $remoteUser = ""
+        $remoteRepo = ""
+        if ($remoteUrl -match "github\.com[:/]([^/]+)/([^/]+)$") {
+            $remoteUser = $Matches[1]
+            $remoteRepo = ($Matches[2] -replace "\.git$", "")
         }
-        if ((-not [string]::IsNullOrWhiteSpace($User)) -and (-not [string]::IsNullOrWhiteSpace($Repo)) -and (($User.Trim() -ne $ghUser) -or ($Repo.Trim() -ne $ghRepo))) {
-            $ghUser = $User.Trim()
-            $ghRepo = $Repo.Trim()
+
+        if ((-not [string]::IsNullOrWhiteSpace($User)) -or (-not [string]::IsNullOrWhiteSpace($Repo))) {
+            $ghUser = ConvertTo-NormalizedGitHubUser $(if (-not [string]::IsNullOrWhiteSpace($User)) { $User } else { $remoteUser })
+            $ghRepo = ConvertTo-NormalizedGitHubRepo $(if (-not [string]::IsNullOrWhiteSpace($Repo)) { $Repo } else { if ($remoteRepo) { $remoteRepo } else { "ideario-digital" } })
+            if (-not (Test-ValidGitHubUser $ghUser)) {
+                Write-InvalidGitHubUserError -BadUser $ghUser -DetectedUser $ghAuthUser
+                exit 1
+            }
+            if (-not (Test-ValidGitHubRepo $ghRepo)) {
+                Write-InvalidGitHubRepoError -BadRepo $ghRepo
+                exit 1
+            }
+            if (($ghUser -ne $remoteUser) -or ($ghRepo -ne $remoteRepo)) {
+                if ($ghReady -and (-not $NonInteractive)) {
+                    if (-not (Confirm-GhRepoExistsOrCreate -GhUser $ghUser -GhRepo $ghRepo -AuthUser $ghAuthUser)) {
+                        exit 1
+                    }
+                }
+                $remoteUrl = "https://github.com/$ghUser/$ghRepo.git"
+                git remote set-url origin $remoteUrl
+                Write-Host "Remoto actualizado con tus parámetros: $remoteUrl" -ForegroundColor Green
+            }
+        }
+        elseif ((-not (Test-ValidGitHubUser $remoteUser)) -or (-not (Test-ValidGitHubRepo $remoteRepo))) {
+            Write-Host "[AVISO] El remoto actual 'origin' contiene datos inválidos ($remoteUrl)." -ForegroundColor Yellow
+            if (-not (Test-ValidGitHubUser $remoteUser)) {
+                Write-InvalidGitHubUserError -BadUser $remoteUser -DetectedUser $ghAuthUser
+            }
+            else {
+                Write-InvalidGitHubRepoError -BadRepo $remoteRepo
+            }
+            if ($NonInteractive) {
+                Write-Host "Corrige el remoto ejecutando: powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User <tu-usuario> -Repo $(if ($remoteRepo) { $remoteRepo } else { 'ideario-digital' })"
+                exit 1
+            }
+            Write-Host "Corrijamos la configuración del repositorio remoto:" -ForegroundColor Cyan
+            $target = Read-ValidGitHubTarget -InitialUser $ghAuthUser -InitialRepo $(if ($remoteRepo) { $remoteRepo } else { "ideario-digital" }) -DetectedUser $ghAuthUser
+            $ghUser = $target.User
+            $ghRepo = $target.Repo
+            if ($ghReady) {
+                if (-not (Confirm-GhRepoExistsOrCreate -GhUser $ghUser -GhRepo $ghRepo -AuthUser $ghAuthUser)) {
+                    exit 1
+                }
+            }
             $remoteUrl = "https://github.com/$ghUser/$ghRepo.git"
             git remote set-url origin $remoteUrl
-            Write-Host "Remoto actualizado con tus parámetros: $remoteUrl" -ForegroundColor Green
+            Write-Host "Remoto corregido: $remoteUrl" -ForegroundColor Green
+        }
+        else {
+            $ghUser = $remoteUser
+            $ghRepo = $remoteRepo
         }
     }
 
@@ -508,11 +800,29 @@ function Invoke-GitHubDeploy {
     git push -u origin main
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
-        Write-Host "[ERROR] No se pudo subir el proyecto a GitHub." -ForegroundColor Red
-        Write-Host "Revisa que:" -ForegroundColor Yellow
-        Write-Host "  1. El repositorio '$ghRepo' exista en tu cuenta '$ghUser'."
-        Write-Host "  2. Hayas iniciado sesión correctamente en GitHub."
-        Write-Host "  3. Tengas acceso a internet."
+        Write-Host "[ERROR] No se pudo subir el proyecto a GitHub ($remoteUrl)." -ForegroundColor Red
+        if ($ghReady) {
+            if (-not [string]::IsNullOrWhiteSpace($ghAuthUser) -and ($ghUser -ine $ghAuthUser)) {
+                Write-Host "Causa probable: tu sesión de GitHub CLI pertenece a '$ghAuthUser', pero el remoto apunta a '$ghUser'." -ForegroundColor Yellow
+                Write-Host "  Corrige el remoto ejecutando:"
+                Write-Host "    powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User $ghAuthUser -Repo $ghRepo"
+            }
+            else {
+                gh repo view "$ghUser/$ghRepo" 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "Causa probable: el repositorio '$ghUser/$ghRepo' aún no existe en GitHub." -ForegroundColor Yellow
+                    Write-Host "  Créalo ahora con: gh repo create $ghUser/$ghRepo --public"
+                }
+            }
+        }
+        Write-Host ""
+        Write-Host "Revisa también que:" -ForegroundColor Yellow
+        Write-Host "  1. El repositorio '$ghRepo' exista en https://github.com/$ghUser/$ghRepo (público y vacío)."
+        Write-Host "  2. El usuario '$ghUser' sea tu apodo de GitHub (NO tu correo electrónico)."
+        Write-Host "  3. Hayas iniciado sesión correctamente ('gh auth login' o Token HTTPS)."
+        Write-Host "  4. Para cambiar usuario o repositorio, ejecuta:"
+        Write-Host "       powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User <tu-usuario> -Repo <tu-repo>"
+        Write-Host "  5. Si el repo ya tenía archivos (ej. un README), ejecuta primero: git pull --rebase origin main"
         exit 1
     }
 

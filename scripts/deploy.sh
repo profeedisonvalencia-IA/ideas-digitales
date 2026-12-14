@@ -205,6 +205,222 @@ PY
   fi
 }
 
+to_lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+get_gh_auth_user() {
+  command -v gh >/dev/null 2>&1 || return 0
+  local user=""
+  user="$(gh auth status 2>&1 | sed -nE 's/.*Logged in to [^[:space:]]+[[:space:]]+(account|as)[[:space:]]+([A-Za-z0-9-]+).*/\2/p' | head -n 1 || true)"
+  if [[ -z "${user}" ]]; then
+    user="$(gh api user --jq .login 2>/dev/null || true)"
+  fi
+  user="$(printf '%s' "${user}" | tr -d '\r\n ')"
+  if [[ -n "${user}" && "${user}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]]; then
+    printf '%s' "${user}"
+  fi
+}
+
+normalize_github_user() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+
+  if [[ "${raw}" =~ ^https?://(www\.)?github\.com/([^/]+) ]]; then
+    raw="${BASH_REMATCH[2]}"
+  elif [[ "${raw}" =~ ^(www\.)?github\.com/([^/]+) ]]; then
+    raw="${BASH_REMATCH[2]}"
+  fi
+
+  if [[ "${raw}" == @* && "${raw}" != *@*.* ]]; then
+    raw="${raw#@}"
+  fi
+
+  printf '%s' "${raw}"
+}
+
+is_valid_github_user() {
+  local u="$1"
+  [[ -n "${u}" ]] || return 1
+  [[ "${u}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || return 1
+  [[ "${u}" != *--* ]] || return 1
+  return 0
+}
+
+explain_invalid_github_user() {
+  local bad_user="$1"
+  local detected_user="${2:-}"
+  echo ""
+  if [[ -z "${bad_user}" ]]; then
+    echo -e "${C_RED}[ERROR] El usuario de GitHub no puede estar vacío.${C_RESET}"
+  elif [[ "${bad_user}" == *"@"* ]]; then
+    echo -e "${C_RED}[ERROR] '${bad_user}' parece un correo electrónico, no un usuario de GitHub.${C_RESET}"
+    echo -e "${C_YELLOW}  -> Aquí debes escribir tu nombre de usuario (apodo corto) de GitHub,${C_RESET}"
+    echo -e "${C_YELLOW}     el que aparece en tu perfil: https://github.com/tu-usuario${C_RESET}"
+    echo -e "${C_YELLOW}     (sin '@', sin puntos y sin dominio de correo como '@gmail.com').${C_RESET}"
+  else
+    echo -e "${C_RED}[ERROR] '${bad_user}' no es un usuario válido de GitHub.${C_RESET}"
+    echo -e "${C_YELLOW}  -> Usa solo letras, números y guiones simples (máx. 39 caracteres,${C_RESET}"
+    echo -e "${C_YELLOW}     sin espacios, puntos, '@', ni guiones al inicio o al final).${C_RESET}"
+  fi
+  if [[ -n "${detected_user}" ]]; then
+    echo -e "${C_GREEN}  Sugerencia: tu sesión activa en GitHub CLI (gh) es '${C_BOLD}${detected_user}${C_RESET}${C_GREEN}'.${C_RESET}"
+  fi
+  echo ""
+}
+
+normalize_github_repo() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ "${raw}" =~ github\.com[:/][^/]+/([^/]+)$ ]]; then
+    raw="${BASH_REMATCH[1]}"
+  fi
+  raw="${raw%.git}"
+  raw="${raw%/}"
+  printf '%s' "${raw}"
+}
+
+is_valid_github_repo() {
+  local r="$1"
+  [[ -n "${r}" ]] || return 1
+  [[ "${r}" != "." && "${r}" != ".." ]] || return 1
+  (( ${#r} <= 100 )) || return 1
+  [[ "${r}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  return 0
+}
+
+explain_invalid_github_repo() {
+  local bad_repo="$1"
+  echo ""
+  if [[ -z "${bad_repo}" ]]; then
+    echo -e "${C_RED}[ERROR] El nombre del repositorio no puede estar vacío.${C_RESET}"
+  else
+    echo -e "${C_RED}[ERROR] '${bad_repo}' no es un nombre de repositorio válido en GitHub.${C_RESET}"
+    echo -e "${C_YELLOW}  -> Usa solo letras, números, puntos, guiones (-) o guiones bajos (_), sin espacios ni '/'.${C_RESET}"
+  fi
+  echo ""
+}
+
+prompt_github_user_repo() {
+  local detected_user="$1"
+  local default_user="${GH_USER}"
+  local default_repo="${GH_REPO:-ideario-digital}"
+
+  if ! is_valid_github_user "${default_user}"; then
+    default_user="${detected_user}"
+  fi
+  if ! is_valid_github_repo "${default_repo}"; then
+    default_repo="ideario-digital"
+  fi
+
+  if [[ "${NON_INTERACTIVE}" == "true" ]]; then
+    GH_USER="$(normalize_github_user "${GH_USER:-${detected_user}}")"
+    GH_REPO="$(normalize_github_repo "${GH_REPO:-ideario-digital}")"
+    if ! is_valid_github_user "${GH_USER}"; then
+      explain_invalid_github_user "${GH_USER}" "${detected_user}"
+      exit 1
+    fi
+    if ! is_valid_github_repo "${GH_REPO}"; then
+      explain_invalid_github_repo "${GH_REPO}"
+      exit 1
+    fi
+    return 0
+  fi
+
+  if [[ -n "${detected_user}" ]]; then
+    echo -e "${C_GREEN}Usuario detectado automáticamente desde GitHub CLI (gh): ${C_BOLD}${detected_user}${C_RESET}"
+  fi
+
+  while true; do
+    local input_user=""
+    if [[ -n "${default_user}" ]]; then
+      read -r -p "Usuario de GitHub (NO tu correo) [${default_user}]: " input_user
+      input_user="${input_user:-${default_user}}"
+    else
+      read -r -p "Escribe tu usuario de GitHub (NO tu correo; ej. ana-dev): " input_user
+    fi
+
+    local normalized_user
+    normalized_user="$(normalize_github_user "${input_user}")"
+    if is_valid_github_user "${normalized_user}"; then
+      if [[ "${normalized_user}" != "${input_user}" ]]; then
+        echo -e "${C_CYAN}[INFO] Normalizado a usuario de GitHub: '${normalized_user}'${C_RESET}"
+      fi
+      GH_USER="${normalized_user}"
+      break
+    fi
+    explain_invalid_github_user "${input_user}" "${detected_user}"
+  done
+
+  while true; do
+    local input_repo=""
+    read -r -p "Nombre de tu repositorio [${default_repo}]: " input_repo
+    input_repo="${input_repo:-${default_repo}}"
+
+    local normalized_repo
+    normalized_repo="$(normalize_github_repo "${input_repo}")"
+    if is_valid_github_repo "${normalized_repo}"; then
+      if [[ "${normalized_repo}" != "${input_repo}" ]]; then
+        echo -e "${C_CYAN}[INFO] Normalizado a nombre de repositorio: '${normalized_repo}'${C_RESET}"
+      fi
+      GH_REPO="${normalized_repo}"
+      break
+    fi
+    explain_invalid_github_repo "${input_repo}"
+  done
+}
+
+ensure_gh_repo() {
+  local user="$1"
+  local repo="$2"
+  local auth_user="$3"
+
+  if gh repo view "${user}/${repo}" >/dev/null 2>&1; then
+    echo -e "${C_GREEN}El repositorio '${user}/${repo}' ya existe en GitHub. Lo conectaremos directamente.${C_RESET}"
+    return 0
+  fi
+
+  if [[ -n "${auth_user}" && "$(to_lower "${user}")" != "$(to_lower "${auth_user}")" ]]; then
+    echo -e "${C_YELLOW}[AVISO] Estás autenticado en 'gh' como '${auth_user}', pero indicaste '${user}'.${C_RESET}"
+    echo -e "${C_YELLOW}        Si '${user}' no es una organización donde tengas permisos, GitHub rechazará la creación.${C_RESET}"
+  fi
+
+  local create_gh=""
+  read -r -p "Se detectó GitHub CLI (gh) autenticado. ¿Crear el repo público '${user}/${repo}' automáticamente? (S/n): " create_gh
+  if [[ -z "${create_gh}" || "${create_gh}" =~ ^[sSyY]$ ]]; then
+    local gh_err=""
+    if gh_err="$(gh repo create "${user}/${repo}" --public 2>&1)"; then
+      echo -e "${C_GREEN}Repositorio '${user}/${repo}' creado correctamente en GitHub.${C_RESET}"
+      return 0
+    fi
+
+    if [[ "${gh_err}" == *"already exists"* || "${gh_err}" == *"Name already exists"* ]]; then
+      echo -e "${C_GREEN}El repositorio '${user}/${repo}' ya existía en GitHub. Continuando...${C_RESET}"
+      return 0
+    fi
+
+    echo ""
+    echo -e "${C_RED}[ERROR] No se pudo crear el repositorio '${user}/${repo}' en GitHub.${C_RESET}"
+    echo -e "${C_YELLOW}Detalle de GitHub CLI:${C_RESET} ${gh_err}"
+    echo ""
+    echo "Cómo solucionarlo:"
+    if [[ -n "${auth_user}" && "$(to_lower "${user}")" != "$(to_lower "${auth_user}")" ]]; then
+      echo "  1. Tu sesión de 'gh' pertenece al usuario '${auth_user}', no a '${user}'."
+      echo "     Vuelve a ejecutar con tu usuario real:"
+      echo "       ./scripts/deploy.sh --deploy --user ${auth_user} --repo ${repo}"
+    else
+      echo "  1. Verifica que '${user}' sea exactamente tu usuario de GitHub (https://github.com/${user})."
+    fi
+    echo "  2. También puedes crearlo manualmente en https://github.com/new (público y vacío) y volver a ejecutar este script."
+    echo "  3. Si tu sesión expiró, reautentícate con: gh auth login"
+    return 1
+  fi
+
+  return 0
+}
+
 load_saved_config() {
   CFG_USER=""
   CFG_REPO=""
@@ -223,6 +439,13 @@ load_saved_config() {
     [[ -z "${CFG_REPO}" ]] && CFG_REPO="$(read_json_field "${STATUS_FILE}" "repoName")"
     [[ -z "${CFG_PORT}" ]] && CFG_PORT="$(read_json_field "${STATUS_FILE}" "port")"
     [[ -z "${CFG_MESSAGE}" ]] && CFG_MESSAGE="$(read_json_field "${STATUS_FILE}" "lastCommitMessage")"
+  fi
+
+  if [[ -n "${CFG_USER}" ]] && ! is_valid_github_user "${CFG_USER}"; then
+    CFG_USER=""
+  fi
+  if [[ -n "${CFG_REPO}" ]] && ! is_valid_github_repo "${CFG_REPO}"; then
+    CFG_REPO=""
   fi
 
   CFG_USER="${CLI_USER:-${CFG_USER}}"
@@ -336,7 +559,13 @@ run_diagnostics() {
 
   if command -v gh >/dev/null 2>&1; then
     if gh auth status >/dev/null 2>&1; then
-      echo -e "  ${C_GREEN}[OK]${C_RESET} GitHub CLI (gh) instalado y autenticado"
+      local gh_diag_user
+      gh_diag_user="$(get_gh_auth_user)"
+      if [[ -n "${gh_diag_user}" ]]; then
+        echo -e "  ${C_GREEN}[OK]${C_RESET} GitHub CLI (gh) instalado y autenticado como '${C_BOLD}${gh_diag_user}${C_RESET}'"
+      else
+        echo -e "  ${C_GREEN}[OK]${C_RESET} GitHub CLI (gh) instalado y autenticado"
+      fi
     else
       echo -e "  ${C_YELLOW}[AVISO]${C_RESET} GitHub CLI (gh) instalado pero sin sesión ('gh auth login')"
     fi
@@ -347,7 +576,22 @@ run_diagnostics() {
   local remote_url
   remote_url="$(git remote get-url origin 2>/dev/null || true)"
   if [[ -n "${remote_url}" ]]; then
-    echo -e "  ${C_GREEN}[OK]${C_RESET} Remoto Git 'origin': ${remote_url}"
+    local diag_user="" diag_repo=""
+    GH_USER=""
+    GH_REPO=""
+    extract_github_user_repo "${remote_url}"
+    diag_user="${GH_USER}"
+    diag_repo="${GH_REPO}"
+    if [[ -n "${diag_user}" ]] && ! is_valid_github_user "${diag_user}"; then
+      echo -e "  ${C_RED}[ERROR]${C_RESET} Remoto Git 'origin' contiene un usuario inválido ('${diag_user}'): ${remote_url}"
+      echo -e "          Corrige ejecutando: ./scripts/deploy.sh --deploy --user <tu-usuario> --repo ${diag_repo:-ideario-digital}"
+      ok=1
+    elif [[ -n "${diag_repo}" ]] && ! is_valid_github_repo "${diag_repo}"; then
+      echo -e "  ${C_RED}[ERROR]${C_RESET} Remoto Git 'origin' contiene un repositorio inválido ('${diag_repo}'): ${remote_url}"
+      ok=1
+    else
+      echo -e "  ${C_GREEN}[OK]${C_RESET} Remoto Git 'origin': ${remote_url}"
+    fi
   else
     echo -e "  ${C_YELLOW}[INFO]${C_RESET} Remoto Git 'origin' aún no configurado"
   fi
@@ -397,6 +641,28 @@ run_github_deploy() {
   if ! check_web_files; then
     echo -e "${C_RED}[ERROR] Faltan archivos principales de la aplicación web en ./${WEB_DIR}.${C_RESET}"
     exit 1
+  fi
+
+  # Validar parámetros --user y --repo antes de tocar Git
+  if [[ -n "${CLI_USER}" ]]; then
+    local norm_cli_user
+    norm_cli_user="$(normalize_github_user "${CLI_USER}")"
+    if ! is_valid_github_user "${norm_cli_user}"; then
+      explain_invalid_github_user "${CLI_USER}"
+      exit 1
+    fi
+    CLI_USER="${norm_cli_user}"
+    CFG_USER="${norm_cli_user}"
+  fi
+  if [[ -n "${CLI_REPO}" ]]; then
+    local norm_cli_repo
+    norm_cli_repo="$(normalize_github_repo "${CLI_REPO}")"
+    if ! is_valid_github_repo "${norm_cli_repo}"; then
+      explain_invalid_github_repo "${CLI_REPO}"
+      exit 1
+    fi
+    CLI_REPO="${norm_cli_repo}"
+    CFG_REPO="${norm_cli_repo}"
   fi
 
   # Paso 1: Verificar que Git esté instalado
@@ -451,8 +717,10 @@ run_github_deploy() {
   GH_REPO="${CFG_REPO:-ideario-digital}"
 
   local gh_ready=false
+  local gh_auth_user=""
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     gh_ready=true
+    gh_auth_user="$(get_gh_auth_user)"
   fi
 
   if [[ -z "${REMOTE_URL}" ]]; then
@@ -460,30 +728,18 @@ run_github_deploy() {
     echo -e "${C_CYAN}[2/6] Conectando tu proyecto con GitHub...${C_RESET}"
 
     if [[ "${NON_INTERACTIVE}" != "true" ]]; then
-      echo -e "${C_YELLOW}Antes de continuar, crea un repositorio PÚBLICO y VACÍO en: https://github.com/new${C_RESET}"
-      echo "(No marques 'Add a README')."
-      echo ""
-
-      if [[ -n "${GH_USER}" ]]; then
-        read -r -p "Usuario de GitHub [${GH_USER}]: " INPUT_USER
-        GH_USER="${INPUT_USER:-${GH_USER}}"
-      else
-        read -r -p "Escribe tu usuario de GitHub (ej. ana-dev): " GH_USER
+      if [[ "${gh_ready}" != "true" ]]; then
+        echo -e "${C_YELLOW}Antes de continuar, crea un repositorio PÚBLICO y VACÍO en: https://github.com/new${C_RESET}"
+        echo "(No marques 'Add a README')."
+        echo ""
       fi
-
-      read -r -p "Nombre de tu repositorio [${GH_REPO}]: " INPUT_REPO
-      GH_REPO="${INPUT_REPO:-${GH_REPO}}"
     fi
 
-    if [[ -z "${GH_USER}" || -z "${GH_REPO}" ]]; then
-      echo -e "${C_RED}[ERROR] El usuario y el nombre del repositorio son obligatorios.${C_RESET}"
-      exit 1
-    fi
+    prompt_github_user_repo "${gh_auth_user}"
 
     if [[ "${gh_ready}" == "true" && "${NON_INTERACTIVE}" != "true" ]]; then
-      read -r -p "Se detectó GitHub CLI (gh) autenticado. ¿Crear el repo '${GH_USER}/${GH_REPO}' automáticamente? (s/N): " CREATE_GH
-      if [[ "${CREATE_GH}" =~ ^[sSyY]$ ]]; then
-        gh repo create "${GH_USER}/${GH_REPO}" --public || true
+      if ! ensure_gh_repo "${GH_USER}" "${GH_REPO}" "${gh_auth_user}"; then
+        exit 1
       fi
     fi
 
@@ -492,13 +748,57 @@ run_github_deploy() {
     echo -e "${C_GREEN}Remoto configurado: ${REMOTE_URL}${C_RESET}"
   else
     echo -e "${C_CYAN}[2/6] Remoto ya configurado: ${REMOTE_URL}${C_RESET}"
+    local remote_user="" remote_repo=""
+    GH_USER=""
+    GH_REPO=""
     extract_github_user_repo "${REMOTE_URL}"
-    if [[ -n "${CLI_USER}" && -n "${CLI_REPO}" && ( "${CLI_USER}" != "${GH_USER}" || "${CLI_REPO}" != "${GH_REPO}" ) ]]; then
-      REMOTE_URL="https://github.com/${CLI_USER}/${CLI_REPO}.git"
+    remote_user="${GH_USER}"
+    remote_repo="${GH_REPO}"
+
+    if [[ -n "${CLI_USER}" || -n "${CLI_REPO}" ]]; then
+      GH_USER="$(normalize_github_user "${CLI_USER:-${remote_user}}")"
+      GH_REPO="$(normalize_github_repo "${CLI_REPO:-${remote_repo:-ideario-digital}}")"
+      if ! is_valid_github_user "${GH_USER}"; then
+        explain_invalid_github_user "${GH_USER}" "${gh_auth_user}"
+        exit 1
+      fi
+      if ! is_valid_github_repo "${GH_REPO}"; then
+        explain_invalid_github_repo "${GH_REPO}"
+        exit 1
+      fi
+      if [[ "${GH_USER}" != "${remote_user}" || "${GH_REPO}" != "${remote_repo}" ]]; then
+        if [[ "${gh_ready}" == "true" && "${NON_INTERACTIVE}" != "true" ]]; then
+          if ! ensure_gh_repo "${GH_USER}" "${GH_REPO}" "${gh_auth_user}"; then
+            exit 1
+          fi
+        fi
+        REMOTE_URL="https://github.com/${GH_USER}/${GH_REPO}.git"
+        git remote set-url origin "${REMOTE_URL}"
+        echo -e "${C_GREEN}Remoto actualizado con tus parámetros: ${REMOTE_URL}${C_RESET}"
+      fi
+    elif ! is_valid_github_user "${remote_user}" || ! is_valid_github_repo "${remote_repo}"; then
+      echo -e "${C_YELLOW}[AVISO] El remoto actual 'origin' contiene datos inválidos (${REMOTE_URL}).${C_RESET}"
+      if ! is_valid_github_user "${remote_user}"; then
+        explain_invalid_github_user "${remote_user}" "${gh_auth_user}"
+      else
+        explain_invalid_github_repo "${remote_repo}"
+      fi
+      if [[ "${NON_INTERACTIVE}" == "true" ]]; then
+        echo "Corrige el remoto ejecutando: ./scripts/deploy.sh --deploy --user <tu-usuario> --repo ${remote_repo:-ideario-digital}"
+        exit 1
+      fi
+      echo -e "${C_CYAN}Corrijamos la configuración del repositorio remoto:${C_RESET}"
+      GH_USER="${gh_auth_user}"
+      GH_REPO="${remote_repo:-ideario-digital}"
+      prompt_github_user_repo "${gh_auth_user}"
+      if [[ "${gh_ready}" == "true" ]]; then
+        if ! ensure_gh_repo "${GH_USER}" "${GH_REPO}" "${gh_auth_user}"; then
+          exit 1
+        fi
+      fi
+      REMOTE_URL="https://github.com/${GH_USER}/${GH_REPO}.git"
       git remote set-url origin "${REMOTE_URL}"
-      GH_USER="${CLI_USER}"
-      GH_REPO="${CLI_REPO}"
-      echo -e "${C_GREEN}Remoto actualizado con tus parámetros: ${REMOTE_URL}${C_RESET}"
+      echo -e "${C_GREEN}Remoto corregido: ${REMOTE_URL}${C_RESET}"
     fi
   fi
 
@@ -566,11 +866,28 @@ run_github_deploy() {
   echo -e "${C_CYAN}[5/6] Subiendo archivos a GitHub (git push -u origin main)...${C_RESET}"
   if ! git push -u origin main; then
     echo ""
-    echo -e "${C_RED}[ERROR] No se pudo subir el proyecto a GitHub.${C_RESET}"
-    echo "Revisa que:"
-    echo "  1. El repositorio '${GH_REPO}' exista en tu cuenta '${GH_USER}'."
-    echo "  2. Tengas tus credenciales configuradas (Token HTTPS, llave SSH o 'gh auth login')."
-    echo "  3. Tengas conexión a internet."
+    echo -e "${C_RED}[ERROR] No se pudo subir el proyecto a GitHub (${REMOTE_URL}).${C_RESET}"
+    if [[ "${gh_ready}" == "true" ]]; then
+      if [[ -n "${gh_auth_user}" && "$(to_lower "${GH_USER}")" != "$(to_lower "${gh_auth_user}")" ]]; then
+        echo -e "${C_YELLOW}Causa probable:${C_RESET} tu sesión de GitHub CLI pertenece a '${gh_auth_user}', pero el remoto apunta a '${GH_USER}'."
+        echo "  Corrige el remoto ejecutando:"
+        echo "    ./scripts/deploy.sh --deploy --user ${gh_auth_user} --repo ${GH_REPO}"
+      elif ! gh repo view "${GH_USER}/${GH_REPO}" >/dev/null 2>&1; then
+        echo -e "${C_YELLOW}Causa probable:${C_RESET} el repositorio '${GH_USER}/${GH_REPO}' aún no existe en GitHub."
+        echo "  Créalo ahora con:"
+        echo "    gh repo create ${GH_USER}/${GH_REPO} --public"
+        echo "  y vuelve a ejecutar ./scripts/deploy.sh"
+      fi
+    fi
+    echo ""
+    echo "Revisa también que:"
+    echo "  1. El repositorio '${GH_REPO}' exista en https://github.com/${GH_USER}/${GH_REPO} (público y vacío)."
+    echo "  2. El usuario '${GH_USER}' sea tu apodo de GitHub (NO tu correo electrónico)."
+    echo "  3. Tengas tus credenciales configuradas ('gh auth login', Token HTTPS o llave SSH)."
+    echo "  4. Si necesitas cambiar de usuario o repositorio, ejecuta:"
+    echo "       ./scripts/deploy.sh --deploy --user <tu-usuario> --repo <tu-repo>"
+    echo "  5. Si el repo ya tenía archivos (ej. un README), sincroniza antes con:"
+    echo "       git pull --rebase origin main"
     exit 1
   fi
 

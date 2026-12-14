@@ -1,15 +1,15 @@
 {
   "projectName": "Ideario Digital",
   "webDir": "codigo",
-  "githubUser": "profeedisonvalencia@gmail.com",
+  "githubUser": "profeedisonvalencia-IA",
   "repoName": "ideas-digitales",
   "branch": "main",
   "port": 8000,
   "status": "deployed",
   "deployMethod": "github-pages-workflow",
-  "publicUrl": "https://profeedisonvalencia@gmail.com.github.io/ideas-digitales/",
-  "repoUrl": "https://github.com/profeedisonvalencia@gmail.com/ideas-digitales",
-  "pagesSettingsUrl": "https://github.com/profeedisonvalencia@gmail.com/ideas-digitales/settings/pages",
-  "lastDeployAt": "2026-12-14T04:56:58Z",
+  "publicUrl": "https://profeedisonvalencia-ia.github.io/ideas-digitales/",
+  "repoUrl": "https://github.com/profeedisonvalencia-IA/ideas-digitales",
+  "pagesSettingsUrl": "https://github.com/profeedisonvalencia-IA/ideas-digitales/settings/pages",
+  "lastDeployAt": "2026-12-14T05:05:37Z",
   "lastCommitMessage": "Publicar Ideario Digital en GitHub Pages"
 }
