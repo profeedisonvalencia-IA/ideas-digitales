@@ -1,0 +1,9 @@
+# Archivos locales generados por los scripts de deploy
+MI-URL-PUBLICA.txt
+deploy-config.json
+
+# Archivos del sistema operativo y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
