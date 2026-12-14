@@ -1,16 +1,73 @@
 'use strict';
 
-const stores = [
-  { id: 1, brand: 'D1', name: 'D1 Calle 72', address: 'Cl. 72 #10-34, Bogotá', city: 'Bogotá', lat: 4.6532, lng: -74.0617, hours: 'Abierto hasta 21:00' },
-  { id: 2, brand: 'ARA', name: 'Ara Chapinero', address: 'Cl. 53 #13-24, Bogotá', city: 'Bogotá', lat: 4.6417, lng: -74.0654, hours: 'Abierto hasta 20:30' },
-  { id: 3, brand: 'D1', name: 'D1 Kennedy', address: 'Av. 68 #38 Sur-20, Bogotá', city: 'Bogotá', lat: 4.6095, lng: -74.1554, hours: 'Abierto hasta 21:00' },
-  { id: 4, brand: 'ARA', name: 'Ara Marly', address: 'Cl. 50 #16-10, Bogotá', city: 'Bogotá', lat: 4.6381, lng: -74.0783, hours: 'Abierto hasta 20:30' },
-  { id: 5, brand: 'D1', name: 'D1 Laureles', address: 'Cra. 76 #34-80, Medellín', city: 'Medellín', lat: 6.2450, lng: -75.5951, hours: 'Abierto hasta 21:00' },
-  { id: 6, brand: 'ARA', name: 'Ara Belén', address: 'Cra. 70 #22-40, Medellín', city: 'Medellín', lat: 6.2331, lng: -75.6104, hours: 'Abierto hasta 20:30' },
-  { id: 7, brand: 'D1', name: 'D1 San Diego', address: 'Cra. 43A #1-50, Medellín', city: 'Medellín', lat: 6.2318, lng: -75.5697, hours: 'Abierto hasta 21:00' },
-  { id: 8, brand: 'ARA', name: 'Ara Granada', address: 'Cl. 10 #36-15, Cali', city: 'Cali', lat: 3.4521, lng: -76.5314, hours: 'Abierto hasta 21:00' },
-  { id: 9, brand: 'D1', name: 'D1 Centro', address: 'Cra. 7 #12-45, Cali', city: 'Cali', lat: 3.4515, lng: -76.5320, hours: 'Abierto hasta 21:00' }
+const cityCatalog = [
+  {
+    city: 'Bogotá',
+    lat: 4.648,
+    lng: -74.086,
+    zones: ['Chapinero', 'Kennedy', 'Suba', 'Cedritos', 'Fontibón', 'Usaquén', 'Engativá', 'Bosa', 'La Soledad', 'Marly', 'Teusaquillo', 'Centro']
+  },
+  {
+    city: 'Medellín',
+    lat: 6.247,
+    lng: -75.563,
+    zones: ['Laureles', 'Belén', 'San Diego', 'El Poblado', 'Envigado', 'Manrique', 'Aranjuez', 'Robledo', 'Itagüí', 'Estadio', 'Buenos Aires', 'Castilla']
+  },
+  {
+    city: 'Cali',
+    lat: 3.437,
+    lng: -76.522,
+    zones: ['Centro', 'Granada', 'San Fernando', 'Ciudad Jardín', 'Pance', 'Chipichape', 'Norte', 'Sur', 'Chiminangos', 'Pasoancho', 'Siloé', 'Aguablanca']
+  },
+  {
+    city: 'Barranquilla',
+    lat: 10.968,
+    lng: -74.781,
+    zones: ['Norte', 'Sur', 'Centro', 'Prado', 'Alfonso López', 'Riomar', 'Soledad', 'Las Torres', 'Ciudad Jardín', 'El Bosque', 'Simón Bolívar', 'Villa Carolina']
+  },
+  {
+    city: 'Cartagena',
+    lat: 10.391,
+    lng: -75.479,
+    zones: ['Centro', 'Bocagrande', 'El Laguito', 'Getsemaní', 'Crespo', 'Bosque', 'Olaya', 'Pie del Cerro', 'Armenia', 'Cañaveral', 'Manga', 'Castillogrande']
+  },
+  {
+    city: 'Bucaramanga',
+    lat: 7.119,
+    lng: -73.122,
+    zones: ['Cabecera', 'Centro', 'San Francisco', 'Provenza', 'Floridablanca', 'Girón', 'El Prado', 'Alarcón', 'Piedecuesta', 'Niza', 'Lagos', 'La Feria']
+  },
+  {
+    city: 'Pereira',
+    lat: 4.813,
+    lng: -75.696,
+    zones: ['Centro', 'Circunvalar', 'Dosquebradas', 'Boston', 'Álamos', 'Batán', 'Japón', 'Poblado', 'Villavicencio', 'Versalles', 'La Rebeca', 'Cuba']
+  },
+  {
+    city: 'Manizales',
+    lat: 5.068,
+    lng: -75.517,
+    zones: ['Centro', 'Palogrande', 'La Francia', 'Chipre', 'Alto Prado', 'La Enea', 'Cable Plaza', 'Milán', 'Estambul', 'San Marcel', 'Mango', 'Fatima']
+  }
 ];
+
+const stores = cityCatalog.flatMap((city, cityIndex) =>
+  city.zones.map((zone, zoneIndex) => {
+    const brand = (cityIndex + zoneIndex) % 2 === 0 ? 'D1' : 'ARA';
+    const latOffset = ((zoneIndex % 4) - 1.5) * 0.012;
+    const lngOffset = (((zoneIndex + cityIndex) % 5) - 2) * 0.013;
+    return {
+      id: cityIndex * city.zones.length + zoneIndex + 1,
+      brand,
+      name: `${brand === 'D1' ? 'D1' : 'Ara'} ${zone}`,
+      address: `${zoneIndex % 2 === 0 ? 'Cl.' : 'Cra.'} ${20 + zoneIndex * 3} #${10 + cityIndex}-${20 + zoneIndex * 4}, ${city.city}`,
+      city: city.city,
+      lat: city.lat + latOffset,
+      lng: city.lng + lngOffset,
+      hours: brand === 'D1' ? 'Abierto hasta 21:00' : 'Abierto hasta 20:30'
+    };
+  })
+);
 
 const state = {
   brand: 'todos',
