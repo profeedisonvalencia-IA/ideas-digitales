@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem("ideario-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {
+      /* Ignorar si localStorage no está disponible */
+    }
+  </script>
+  <meta name="description" content="Guía interactiva y gestor práctico para descubrir, evaluar y validar ideas de productos digitales.">
+  <title>Ideario Digital | Guía y Gestor de Ideas de Productos Digitales</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a href="#contenido-principal" class="skip-link visually-hidden">Saltar al contenido principal</a>
+
+  <!-- Región viva centralizada para anuncios accesibles -->
+  <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Notificación visual tipo toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#inicio" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2z"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>Ideario Digital</strong>
+          <small>Guía de Productos</small>
+        </span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Principal">
+        <ul>
+          <li><a href="#guia">Guía paso a paso</a></li>
+          <li><a href="#catalizador">Catalizador</a></li>
+          <li><a href="#ideas">Mis ideas</a></li>
+          <li><a href="#matriz">Matriz ICE</a></li>
+          <li><a href="#publicar">Publicar</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="theme-toggle" class="icon-btn theme-toggle">
+          <span class="theme-option theme-to-dark">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="visually-hidden">Cambiar a tema oscuro</span>
+          </span>
+          <span class="theme-option theme-to-light">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <span class="visually-hidden">Cambiar a tema claro</span>
+          </span>
+        </button>
+
+        <button type="button" id="btn-new-idea-header" class="btn btn-primary">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>Nueva idea</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="contenido-principal" tabindex="-1">
+    <!-- Hero y resumen de progreso -->
+    <section id="inicio" class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">Metodología práctica en 5 fases</p>
+            <h1>Convierte problemas reales en ideas de productos digitales viables</h1>
+            <p class="hero-lead">
+              Sigue una hoja de ruta estructurada, genera combinaciones creativas, evalúa cada oportunidad con el método <strong>ICE</strong> y valida tu próximo producto digital antes de construirlo.
+            </p>
+            <div class="hero-cta">
+              <button type="button" id="btn-new-idea-hero" class="btn btn-primary btn-lg">
+                Registrar nueva idea
+              </button>
+              <a href="#guia" class="btn btn-secondary btn-lg">
+                Comenzar la guía
+              </a>
+            </div>
+          </div>
+
+          <aside class="kpi-panel" aria-label="Resumen de avance">
+            <div class="kpi-card kpi-progress">
+              <div class="kpi-header">
+                <span class="kpi-label">Progreso de la guía</span>
+                <strong id="kpi-guide-percent" class="kpi-value">0%</strong>
+              </div>
+              <label for="guide-progress-bar" class="visually-hidden">Porcentaje de tareas completadas de la guía</label>
+              <progress id="guide-progress-bar" max="100" value="0">0%</progress>
+              <p id="kpi-guide-detail" class="kpi-meta">0 de 20 tareas completadas</p>
+            </div>
+
+            <div class="kpi-mini-grid">
+              <div class="kpi-card">
+                <span class="kpi-label">Ideas guardadas</span>
+                <strong id="kpi-total-ideas" class="kpi-value">0</strong>
+                <span id="kpi-ideas-detail" class="kpi-meta">Listas para evaluar</span>
+              </div>
+
+              <div class="kpi-card">
+                <span class="kpi-label">Mejor puntaje ICE</span>
+                <strong id="kpi-top-score" class="kpi-value">—</strong>
+                <span id="kpi-top-name" class="kpi-meta">Sin ideas aún</span>
+              </div>
+
+              <div class="kpi-card">
+                <span class="kpi-label">En validación / MVP</span>
+                <strong id="kpi-mvp-count" class="kpi-value">0</strong>
+                <span class="kpi-meta">Con avance activo</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 1: Guía Metodológica Interactiva -->
+    <section id="guia" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Paso a paso</p>
+            <h2 id="guia-heading">Guía interactiva para crear ideas digitales</h2>
+            <p class="section-subtitle">
+              Marca cada tarea a medida que avanzas. Tu progreso se guarda automáticamente en este navegador.
+            </p>
+          </div>
+          <div class="section-controls">
+            <button type="button" id="toggle-all-phases" class="btn btn-ghost" aria-expanded="false">
+              <span class="label-expand">Expandir todas</span>
+              <span class="label-collapse">Contraer todas</span>
+            </button>
+            <button type="button" id="reset-guide-btn" class="btn btn-ghost">
+              Reiniciar progreso
+            </button>
+          </div>
+        </div>
+
+        <div id="guide-accordion" class="accordion">
+          <!-- Renderizado dinámicamente desde app.js con <details>/<summary> nativos -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 2: Catalizador / Combinador de Ideas -->
+    <section id="catalizador" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Desbloqueo creativo</p>
+            <h2>Catalizador de ideas digitales</h2>
+            <p class="section-subtitle">
+              Combina un nicho, una fricción real y un formato digital. Bloquea las tarjetas que te gusten y vuelve a mezclar el resto.
+            </p>
+          </div>
+        </div>
+
+        <div class="catalyst-board">
+          <div class="catalyst-slots">
+            <article class="catalyst-card" data-slot="audience">
+              <div class="catalyst-card-top">
+                <span class="slot-tag">1. Nicho / Audiencia</span>
+                <button type="button" class="lock-btn" data-lock="audience" aria-pressed="false">
+                  <span class="lock-icon" aria-hidden="true">🔓</span>
+                  <span class="lock-text">Bloquear</span>
+                </button>
+              </div>
+              <p id="slot-audience" class="slot-value">Cargando…</p>
+            </article>
+
+            <article class="catalyst-card" data-slot="pain">
+              <div class="catalyst-card-top">
+                <span class="slot-tag">2. Problema / Fricción</span>
+                <button type="button" class="lock-btn" data-lock="pain" aria-pressed="false">
+                  <span class="lock-icon" aria-hidden="true">🔓</span>
+                  <span class="lock-text">Bloquear</span>
+                </button>
+              </div>
+              <p id="slot-pain" class="slot-value">Cargando…</p>
+            </article>
+
+            <article class="catalyst-card" data-slot="format">
+              <div class="catalyst-card-top">
+                <span class="slot-tag">3. Formato digital</span>
+                <button type="button" class="lock-btn" data-lock="format" aria-pressed="false">
+                  <span class="lock-icon" aria-hidden="true">🔓</span>
+                  <span class="lock-text">Bloquear</span>
+                </button>
+              </div>
+              <p id="slot-format" class="slot-value">Cargando…</p>
+            </article>
+          </div>
+
+          <div class="catalyst-synthesis">
+            <div>
+              <span class="synthesis-label">Hipótesis sugerida</span>
+              <p id="catalyst-pitch" class="synthesis-text"></p>
+            </div>
+            <div class="catalyst-actions">
+              <button type="button" id="btn-shuffle-catalyst" class="btn btn-secondary">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="16 3 21 3 21 8"/>
+                  <line x1="4" y1="20" x2="21" y2="3"/>
+                  <polyline points="21 16 21 21 16 21"/>
+                  <line x1="15" y1="15" x2="21" y2="21"/>
+                  <line x1="4" y1="4" x2="9" y2="9"/>
+                </svg>
+                <span>Mezclar combinación</span>
+              </button>
+              <button type="button" id="btn-use-catalyst" class="btn btn-primary">
+                <span>Convertir en idea</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 3: Gestor de Ideas -->
+    <section id="ideas" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Tu portafolio</p>
+            <h2>Gestor de ideas de productos digitales</h2>
+            <p class="section-subtitle">
+              Documenta, puntúa y prioriza tus ideas. Haz clic en cualquier tarjeta para completar su hoja de validación.
+            </p>
+          </div>
+          <div class="section-controls">
+            <button type="button" id="btn-export-md" class="btn btn-ghost">Exportar Markdown</button>
+            <button type="button" id="btn-export-json" class="btn btn-ghost">Respaldar JSON</button>
+            <label for="import-json-input" class="btn btn-ghost file-btn">
+              Importar JSON
+              <input type="file" id="import-json-input" accept="application/json,.json" class="visually-hidden">
+            </label>
+            <button type="button" id="btn-new-idea-section" class="btn btn-primary">+ Nueva idea</button>
+          </div>
+        </div>
+
+        <search class="filter-bar" aria-label="Buscar y filtrar ideas">
+          <div class="filter-field filter-search">
+            <label for="search-ideas">Buscar</label>
+            <input type="search" id="search-ideas" placeholder="Nombre, nicho o problema…">
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-stage">Etapa</label>
+            <select id="filter-stage">
+              <option value="all">Todas las etapas</option>
+              <option value="borrador">Borrador</option>
+              <option value="validacion">En validación</option>
+              <option value="priorizada">Priorizada</option>
+              <option value="mvp">MVP / Lanzamiento</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-format">Formato</label>
+            <select id="filter-format">
+              <option value="all">Todos los formatos</option>
+              <option value="Micro-SaaS">Micro-SaaS</option>
+              <option value="Plantilla / Kit">Plantilla / Kit</option>
+              <option value="Curso / Formación">Curso / Formación</option>
+              <option value="E-book / Guía">E-book / Guía</option>
+              <option value="App / Herramienta">App / Herramienta</option>
+              <option value="Comunidad / Newsletter">Comunidad / Newsletter</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="sort-ideas">Ordenar por</label>
+            <select id="sort-ideas">
+              <option value="ice-desc">Mayor puntaje ICE</option>
+              <option value="ease-desc">Mayor facilidad</option>
+              <option value="impact-desc">Mayor impacto</option>
+              <option value="newest">Más recientes</option>
+              <option value="title-asc">Nombre (A–Z)</option>
+            </select>
+          </div>
+        </search>
+
+        <p id="ideas-count-summary" class="results-summary" aria-live="polite"></p>
+
+        <div id="ideas-grid" class="ideas-grid">
+          <!-- Tarjetas de ideas renderizadas dinámicamente -->
+        </div>
+
+        <div id="ideas-empty" class="empty-state" hidden>
+          <h3>No hay ideas que coincidan con tu búsqueda</h3>
+          <p>Prueba ajustando los filtros, usa el catalizador de ideas o registra una nueva oportunidad.</p>
+          <div class="empty-actions">
+            <button type="button" id="btn-clear-filters" class="btn btn-secondary">Limpiar filtros</button>
+            <button type="button" id="btn-load-samples" class="btn btn-ghost">Restaurar ejemplos</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 4: Matriz de Priorización ICE (Impacto vs Facilidad) -->
+    <section id="matriz" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Decisión estratégica</p>
+            <h2>Matriz de priorización: Impacto vs. Facilidad</h2>
+            <p class="section-subtitle">
+              Visualiza qué ideas ofrecen alto impacto con menor esfuerzo (<strong>Victorias rápidas</strong>). Selecciona un punto para inspeccionar su detalle.
+            </p>
+          </div>
+        </div>
+
+        <div class="matrix-layout">
+          <figure class="matrix-figure">
+            <div class="matrix-canvas" id="matrix-canvas" role="group" aria-label="Gráfico interactivo de Impacto versus Facilidad">
+              <div class="quadrant q-big" aria-hidden="true">
+                <span>Apuestas grandes</span>
+                <small>Alto impacto · Menor facilidad</small>
+              </div>
+              <div class="quadrant q-quick" aria-hidden="true">
+                <span>Victorias rápidas ★</span>
+                <small>Alto impacto · Alta facilidad</small>
+              </div>
+              <div class="quadrant q-rethink" aria-hidden="true">
+                <span>Replantear</span>
+                <small>Bajo impacto · Menor facilidad</small>
+              </div>
+              <div class="quadrant q-minor" aria-hidden="true">
+                <span>Complementos</span>
+                <small>Bajo impacto · Alta facilidad</small>
+              </div>
+              <div id="matrix-points" class="matrix-points"></div>
+              <span class="axis-label axis-y" aria-hidden="true">Impacto ↑</span>
+              <span class="axis-label axis-x" aria-hidden="true">Facilidad →</span>
+            </div>
+            <figcaption>
+              El tamaño de cada punto refleja el nivel de <strong>Confianza</strong> asignado (1–10).
+            </figcaption>
+          </figure>
+
+          <div class="matrix-table-wrap">
+            <table>
+              <caption>Ranking ICE de ideas registradas</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Idea</th>
+                  <th scope="col">Imp.</th>
+                  <th scope="col">Conf.</th>
+                  <th scope="col">Fac.</th>
+                  <th scope="col">ICE</th>
+                  <th scope="col">Cuadrante</th>
+                </tr>
+              </thead>
+              <tbody id="ranking-tbody">
+                <!-- Filas dinámicas -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 5: Centro de Publicación y Scripts de Deploy -->
+    <section id="publicar" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Integración con ./scripts y GitHub Pages</p>
+            <h2>Publicar este proyecto gratis (Deploy)</h2>
+            <p class="section-subtitle">
+              Configura tu cuenta de GitHub una sola vez para generar los comandos exactos de <code>./scripts</code>, probar <code>./codigo</code> en local o publicar en vivo en GitHub Pages.
+            </p>
+          </div>
+          <div class="section-controls">
+            <button type="button" id="btn-refresh-deploy-status" class="btn btn-ghost">
+              Sincronizar estado
+            </button>
+            <button type="button" id="btn-download-deploy-config" class="btn btn-secondary">
+              Descargar deploy-config.json
+            </button>
+          </div>
+        </div>
+
+        <!-- Estado en tiempo real del entorno y deploy-status.json -->
+        <div id="deploy-status-banner" class="deploy-status-banner" role="region" aria-label="Estado actual de publicación">
+          <div class="deploy-status-main">
+            <span id="deploy-env-badge" class="deploy-pill is-local">Comprobando entorno…</span>
+            <p id="deploy-status-summary" class="deploy-status-text">
+              Leyendo configuración compartida en <code>codigo/deploy-status.json</code>…
+            </p>
+          </div>
+          <div id="deploy-status-links" class="deploy-status-actions">
+            <!-- Enlaces dinámicos cuando exista URL pública o repositorio -->
+          </div>
+        </div>
+
+        <div class="deploy-layout">
+          <!-- Columna izquierda: Configurador y URL pública -->
+          <div class="deploy-card">
+            <div class="deploy-card-head">
+              <h3>1. Configura tu destino en GitHub</h3>
+              <p class="hint">Tus datos se guardan en este navegador y actualizan todos los comandos en vivo.</p>
+            </div>
+
+            <form id="deploy-config-form" class="deploy-form" novalidate>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="deploy-user">Usuario de GitHub</label>
+                  <span id="deploy-user-hint" class="hint">Tu apodo en github.com/tu-usuario — NO tu correo (ej. ana-dev)</span>
+                  <input
+                    type="text"
+                    id="deploy-user"
+                    name="githubUser"
+                    placeholder="tu-usuario"
+                    autocomplete="username"
+                    spellcheck="false"
+                    aria-describedby="deploy-user-hint"
+                  >
+                  <div id="deploy-user-error" class="error-msg" aria-live="polite"></div>
+                </div>
+
+                <div class="field">
+                  <label for="deploy-repo">Nombre del repositorio</label>
+                  <span id="deploy-repo-hint" class="hint">Debe ser público y vacío en GitHub</span>
+                  <input
+                    type="text"
+                    id="deploy-repo"
+                    name="repoName"
+                    value="ideario-digital"
+                    placeholder="ideario-digital"
+                    spellcheck="false"
+                    aria-describedby="deploy-repo-hint"
+                  >
+                  <div id="deploy-repo-error" class="error-msg" aria-live="polite"></div>
+                </div>
+
+                <div class="field">
+                  <label for="deploy-port">Puerto de vista previa local</label>
+                  <span id="deploy-port-hint" class="hint">Usado por <code>--preview</code> (1024–65535)</span>
+                  <input
+                    type="number"
+                    id="deploy-port"
+                    name="port"
+                    min="1024"
+                    max="65535"
+                    value="8000"
+                    aria-describedby="deploy-port-hint"
+                  >
+                </div>
+
+                <div class="field">
+                  <label for="deploy-message">Mensaje del commit (opcional)</label>
+                  <span id="deploy-message-hint" class="hint">Describe qué cambios publicas</span>
+                  <input
+                    type="text"
+                    id="deploy-message"
+                    name="commitMessage"
+                    maxlength="120"
+                    placeholder="Publicar Ideario Digital en GitHub Pages"
+                    aria-describedby="deploy-message-hint"
+                  >
+                </div>
+              </div>
+            </form>
+
+            <div class="deploy-url-preview">
+              <div class="deploy-url-meta">
+                <span class="synthesis-label">Tu dirección pública en GitHub Pages</span>
+                <code id="deploy-public-url-preview" class="deploy-url-code">https://tu-usuario.github.io/ideario-digital/</code>
+              </div>
+              <div class="deploy-url-actions">
+                <button type="button" id="btn-copy-public-url" class="btn btn-primary btn-sm">Copiar URL</button>
+                <a id="link-github-new" class="btn btn-secondary btn-sm" href="https://github.com/new" target="_blank" rel="noopener noreferrer">
+                  Crear repo en GitHub
+                </a>
+                <a id="link-github-pages-settings" class="btn btn-ghost btn-sm" href="https://github.com" target="_blank" rel="noopener noreferrer">
+                  Settings → Pages
+                </a>
+              </div>
+            </div>
+
+            <div class="deploy-checklist-box">
+              <div class="deploy-checklist-head">
+                <h4 class="phase-checklist-title">Checklist previo al deploy</h4>
+                <span id="deploy-checklist-counter" class="deploy-mini-count">0/4</span>
+              </div>
+              <div id="deploy-checklist" class="checklist-group">
+                <!-- Renderizado dinámicamente desde app.js -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Columna derecha: Selector de SO y comandos sincronizados con ./scripts -->
+          <div class="deploy-card">
+            <div class="deploy-card-head">
+              <h3>2. Ejecuta los scripts integrados (<code>./scripts</code>)</h3>
+              <p class="hint">Selecciona tu sistema operativo y copia el comando directo o descarga <code>deploy-config.json</code> en la raíz del proyecto.</p>
+            </div>
+
+            <div class="os-tabs" role="tablist" aria-label="Sistema operativo para los scripts de deploy">
+              <button type="button" role="tab" id="tab-os-unix" class="os-tab" data-os="unix" aria-selected="true" aria-controls="panel-os-commands">
+                Linux / macOS (.sh)
+              </button>
+              <button type="button" role="tab" id="tab-os-powershell" class="os-tab" data-os="powershell" aria-selected="false" aria-controls="panel-os-commands" tabindex="-1">
+                Windows PowerShell (.ps1)
+              </button>
+              <button type="button" role="tab" id="tab-os-cmd" class="os-tab" data-os="cmd" aria-selected="false" aria-controls="panel-os-commands" tabindex="-1">
+                Windows CMD (.bat)
+              </button>
+            </div>
+
+            <div id="panel-os-commands" class="command-list" role="tabpanel" aria-labelledby="tab-os-unix">
+              <article class="command-item">
+                <div class="command-item-head">
+                  <div>
+                    <span class="command-step">Paso 0 · Cuenta y Git</span>
+                    <span id="cmd-file-setup" class="command-file">scripts/crear-cuenta-github.sh</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-copy-cmd="setup">Copiar</button>
+                </div>
+                <p class="hint">Abre el registro gratuito en GitHub, configura tu identidad Git y guarda tu usuario en <code>codigo/deploy-status.json</code>.</p>
+                <pre class="command-code"><code id="cmd-code-setup"></code></pre>
+              </article>
+
+              <article class="command-item">
+                <div class="command-item-head">
+                  <div>
+                    <span class="command-step">Paso 1 · Vista previa local</span>
+                    <span id="cmd-file-preview" class="command-file">scripts/deploy.sh</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-copy-cmd="preview">Copiar</button>
+                </div>
+                <p class="hint">Levanta un servidor local sirviendo directamente <code>./codigo</code> en el puerto elegido.</p>
+                <pre class="command-code"><code id="cmd-code-preview"></code></pre>
+              </article>
+
+              <article class="command-item command-item-primary">
+                <div class="command-item-head">
+                  <div>
+                    <span class="command-step">Paso 2 · Publicar en GitHub Pages</span>
+                    <span id="cmd-file-deploy" class="command-file">scripts/deploy.sh</span>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" data-copy-cmd="deploy">Copiar</button>
+                </div>
+                <p class="hint">Actualiza <code>codigo/deploy-status.json</code>, sube a <code>main</code> y activa el workflow de publicación automática de <code>./codigo</code>.</p>
+                <pre class="command-code"><code id="cmd-code-deploy"></code></pre>
+              </article>
+
+              <article class="command-item">
+                <div class="command-item-head">
+                  <div>
+                    <span class="command-step">Verificación · Diagnóstico</span>
+                    <span id="cmd-file-check" class="command-file">scripts/deploy.sh</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-copy-cmd="check">Copiar</button>
+                </div>
+                <p class="hint">Comprueba que <code>./codigo</code>, Git, GitHub CLI y el workflow de GitHub Pages estén listos antes de subir.</p>
+                <pre class="command-code"><code id="cmd-code-check"></code></pre>
+              </article>
+            </div>
+
+            <p class="deploy-tip">
+              <strong>Workflow automático incluido:</strong> al subir a la rama <code>main</code>, <code>.github/workflows/deploy-pages.yml</code> publica directamente la carpeta <code>./codigo</code> en tu URL raíz, y el archivo <code>index.html</code> raíz sirve de respaldo si eliges despliegue por rama.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        <strong>Ideario Digital</strong> — Espacio local para estructurar, validar y <a href="#publicar">publicar productos digitales</a> con <code>./scripts</code> y GitHub Pages.
+      </p>
+      <p class="footer-meta">
+        Fórmula ICE: <code>(Impacto + Confianza + Facilidad) ÷ 3</code>
+      </p>
+    </div>
+  </footer>
+
+  <!-- Modal 1: Crear / Editar Idea -->
+  <dialog id="idea-dialog" class="modal" closedby="any" aria-labelledby="idea-dialog-title">
+    <div class="modal-header">
+      <h1 id="idea-dialog-title">Nueva idea de producto digital</h1>
+      <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Cerrar ventana">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <form id="idea-form" class="modal-form" novalidate>
+      <input type="hidden" id="idea-id" name="id">
+
+      <div class="form-grid">
+        <div class="field field-full">
+          <label for="idea-title">Nombre de la idea <span aria-hidden="true">*</span></label>
+          <span id="idea-title-hint" class="hint">Ej. Kit de propuestas interactivas para diseñadores freelance</span>
+          <input
+            type="text"
+            id="idea-title"
+            name="title"
+            required
+            minlength="3"
+            maxlength="90"
+            autofocus
+            aria-describedby="idea-title-hint"
+            data-error="idea-title-error"
+          >
+          <div id="idea-title-error" class="error-msg">
+            <span role="img" aria-label="Error">⚠</span> Escribe un nombre claro de al menos 3 caracteres.
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="idea-audience">Audiencia / Nicho objetivo <span aria-hidden="true">*</span></label>
+          <span id="idea-audience-hint" class="hint">¿Quién siente el problema y pagaría por resolverlo?</span>
+          <input
+            type="text"
+            id="idea-audience"
+            name="audience"
+            required
+            minlength="3"
+            maxlength="100"
+            aria-describedby="idea-audience-hint"
+            data-error="idea-audience-error"
+          >
+          <div id="idea-audience-error" class="error-msg">
+            <span role="img" aria-label="Error">⚠</span> Indica la audiencia o nicho al que va dirigida la idea.
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="idea-format">Formato digital</label>
+          <span id="idea-format-hint" class="hint">Vehículo principal de entrega</span>
+          <select id="idea-format" name="format" aria-describedby="idea-format-hint">
+            <option value="Micro-SaaS">Micro-SaaS</option>
+            <option value="Plantilla / Kit">Plantilla / Kit</option>
+            <option value="Curso / Formación">Curso / Formación</option>
+            <option value="E-book / Guía">E-book / Guía</option>
+            <option value="App / Herramienta">App / Herramienta</option>
+            <option value="Comunidad / Newsletter">Comunidad / Newsletter</option>
+          </select>
+        </div>
+
+        <div class="field field-full">
+          <label for="idea-problem">Problema o dolor principal <span aria-hidden="true">*</span></label>
+          <span id="idea-problem-hint" class="hint">Describe qué frustra hoy a esa audiencia y qué coste les genera.</span>
+          <textarea
+            id="idea-problem"
+            name="problem"
+            rows="2"
+            required
+            minlength="8"
+            maxlength="400"
+            aria-describedby="idea-problem-hint"
+            data-error="idea-problem-error"
+          ></textarea>
+          <div id="idea-problem-error" class="error-msg">
+            <span role="img" aria-label="Error">⚠</span> Explica el problema con al menos 8 caracteres.
+          </div>
+        </div>
+
+        <div class="field field-full">
+          <label for="idea-solution">Propuesta de valor / Solución</label>
+          <span id="idea-solution-hint" class="hint">¿Qué resultado tangible promete tu producto en pocas palabras?</span>
+          <textarea
+            id="idea-solution"
+            name="solution"
+            rows="2"
+            maxlength="400"
+            aria-describedby="idea-solution-hint"
+          ></textarea>
+        </div>
+
+        <div class="field">
+          <label for="idea-monetization">Modelo de monetización</label>
+          <select id="idea-monetization" name="monetization">
+            <option value="Pago único">Pago único</option>
+            <option value="Suscripción mensual">Suscripción mensual</option>
+            <option value="Freemium">Freemium</option>
+            <option value="Licencia por equipo">Licencia por equipo</option>
+            <option value="Membresía anual">Membresía anual</option>
+            <option value="Lead magnet / Gratuito">Lead magnet / Gratuito</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="idea-stage">Etapa actual</label>
+          <select id="idea-stage" name="stage">
+            <option value="borrador">Borrador</option>
+            <option value="validacion">En validación</option>
+            <option value="priorizada">Priorizada</option>
+            <option value="mvp">MVP / Lanzamiento</option>
+          </select>
+        </div>
+      </div>
+
+      <fieldset class="ice-fieldset">
+        <legend>Evaluación ICE (1 a 10)</legend>
+        <div class="ice-preview-bar">
+          <span>Puntaje ICE calculado:</span>
+          <strong id="ice-live-score" class="ice-badge">7.0</strong>
+        </div>
+
+        <div class="sliders-grid">
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="idea-impact">Impacto</label>
+              <output id="out-impact" for="idea-impact">7</output>
+            </div>
+            <span class="hint">Valor percibido y potencial de ingresos</span>
+            <input type="range" id="idea-impact" name="impact" min="1" max="10" value="7">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="idea-confidence">Confianza</label>
+              <output id="out-confidence" for="idea-confidence">7</output>
+            </div>
+            <span class="hint">Evidencia real de demanda y audiencia</span>
+            <input type="range" id="idea-confidence" name="confidence" min="1" max="10" value="7">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label for="idea-ease">Facilidad</label>
+              <output id="out-ease" for="idea-ease">7</output>
+            </div>
+            <span class="hint">Rapidez y bajo coste para crear un MVP</span>
+            <input type="range" id="idea-ease" name="ease" min="1" max="10" value="7">
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="field field-full">
+        <label for="idea-notes">Notas, canales de captación o hipótesis inicial</label>
+        <textarea id="idea-notes" name="notes" rows="2" maxlength="500"></textarea>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog>Cancelar</button>
+        <button type="submit" id="idea-submit-btn" class="btn btn-primary">Guardar idea</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal 2: Detalle y Hoja de Validación -->
+  <dialog id="detail-dialog" class="modal modal-wide" closedby="any" aria-labelledby="detail-dialog-title">
+    <div class="modal-header">
+      <div>
+        <div id="detail-badges" class="detail-badges"></div>
+        <h1 id="detail-dialog-title">Detalle de idea</h1>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Cerrar detalle">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="detail-content" class="modal-body">
+      <!-- Contenido dinámico -->
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" id="detail-copy-md" class="btn btn-ghost">Copiar ficha Markdown</button>
+      <div class="modal-footer-right">
+        <button type="button" id="detail-edit-btn" class="btn btn-secondary">Editar</button>
+        <button type="button" class="btn btn-primary" data-close-dialog>Listo</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal 3: Confirmación de acción destructiva -->
+  <dialog id="confirm-dialog" class="modal modal-sm" closedby="any" aria-labelledby="confirm-dialog-title">
+    <div class="modal-header">
+      <h1 id="confirm-dialog-title">Confirmar acción</h1>
+    </div>
+    <p id="confirm-dialog-message" class="confirm-message"></p>
+    <form method="dialog" class="modal-footer">
+      <button type="submit" value="cancel" class="btn btn-secondary" autofocus>Cancelar</button>
+      <button type="submit" value="confirm" id="confirm-dialog-ok" class="btn btn-danger">Eliminar</button>
+    </form>
+  </dialog>
+</body>
+</html>
