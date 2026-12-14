@@ -170,20 +170,22 @@ Desde la carpeta raíz de este proyecto (donde están las carpetas `codigo/`, `s
 
 ### Qué responder dentro del asistente
 
-1. En el menú principal, escribe **`2`** y presiona `Enter` *(también puedes elegir **`1`** para vista previa local o **`3`** para diagnóstico `--check`)*:
+1. En el menú principal, escribe **`2`** y presiona `Enter` *(también puedes elegir **`1`** para vista previa local, **`3`** para cambiar la carpeta de código web activa o **`4`** para diagnóstico `--check`)*:
    ```text
    [2] Publicar GRATIS en GitHub Pages y obtener mi URL pública
    ```
-2. Si aún no configuraste tu nombre/correo en Git, el script te los pedirá.
-3. Confirma o escribe tu **usuario de GitHub (NO tu correo)** (ej. `ana-dev`) y el **nombre de tu repositorio** (por defecto `ideario-digital`).
+2. Si el proyecto tiene más de una carpeta con `index.html` (por ejemplo `codigo` y `codigoA`), el asistente te mostrará la lista detectada para que elijas cuál publicar (o presiones `Enter` para mantener la actual). Tu elección se guarda en `.deploy-source` y también puedes pasarla directo con `--dir <carpeta>` (o `-Dir <carpeta>` en PowerShell).
+3. Si aún no configuraste tu nombre/correo en Git, el script te los pedirá.
+4. Confirma o escribe tu **usuario de GitHub (NO tu correo)** (ej. `ana-dev`) y el **nombre de tu repositorio** (por defecto `ideario-digital`).
    - Si tienes sesión activa en `gh`, el script detectará y sugerirá tu usuario automáticamente.
-   - Si escribes por error un correo electrónico con `@` o caracteres no permitidos, el script te avisará al instante y te pedirá corregirlo antes de modificar Git o `codigo/deploy-status.json`.
+   - Si escribes por error un correo electrónico con `@` o caracteres no permitidos, el script te avisará al instante y te pedirá corregirlo antes de modificar Git o `.deploy-source`.
    - Si en un intento anterior quedó guardado un remoto `origin` inválido, el script lo detectará y te guiará para repararlo.
-4. Si `gh` está autenticado y el repositorio todavía no existe, te ofrecerá crearlo en público automáticamente (y se detendrá con un mensaje claro si GitHub reporta algún error).
-5. Cuando pida un mensaje para el cambio, puedes escribir algo breve (ej. `Primera publicación`) o simplemente presionar **`Enter`** para usar el mensaje automático.
-6. El script sincronizará `codigo/deploy-status.json` y ejecutará `git add .`, `git commit` y `git push -u origin main`.
-7. Al finalizar, verás en pantalla:
+5. Si `gh` está autenticado y el repositorio todavía no existe, te ofrecerá crearlo en público automáticamente (y se detendrá con un mensaje claro si GitHub reporta algún error).
+6. Cuando pida un mensaje para el cambio, puedes escribir algo breve (ej. `Primera publicación`) o simplemente presionar **`Enter`** para usar el mensaje automático.
+7. El script guardará la carpeta seleccionada en `.deploy-source` (y sincronizará `deploy-status.json` si aplica) y ejecutará `git add .`, `git commit` y `git push -u origin main`.
+8. Al finalizar, verás en pantalla:
    - Tu **URL pública** resaltada en verde.
+   - La carpeta web publicada (ej. `./codigo` o `./codigoA`).
    - Copiada automáticamente a tu portapapeles (cuando el sistema lo permite).
    - Guardada en el archivo local **`MI-URL-PUBLICA.txt`** (ignorado por `.gitignore`, solo para tu consulta).
 
@@ -210,7 +212,7 @@ Si prefieres no instalar Git ahora mismo:
    https://github.com/TU-USUARIO/TU-REPOSITORIO/settings/pages
    ```
    *(También puedes llegar desde tu repositorio haciendo clic en la pestaña **Settings** → menú izquierdo **Pages**).*
-2. En **Build and deployment → Source**, elige **GitHub Actions** *(recomendado: nuestro archivo `.github/workflows/deploy-pages.yml` publica automáticamente la carpeta `./codigo`)*.
+2. En **Build and deployment → Source**, elige **GitHub Actions** *(recomendado: nuestro archivo `.github/workflows/deploy-pages.yml` lee `.deploy-source` y publica automáticamente la carpeta web seleccionada, como `./codigo` o `./codigoA`)*.
    - *(Solo usa **Deploy from a branch** → **`main`** + **`/ (root)`** si subiste manualmente los archivos de `codigo/` a la raíz del repositorio sin el workflow).*
 3. Espera entre **1 y 2 minutos** mientras GitHub construye y publica tu sitio.
    - *(Opcional)* Puedes ver el progreso en tiempo real en la pestaña **Actions** de tu repositorio hasta que aparezca un check verde ✔️.

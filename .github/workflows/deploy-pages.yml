@@ -1,10 +1,15 @@
-name: Publicar Ideario Digital en GitHub Pages
+name: Publicar sitio estático en GitHub Pages
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      web_dir:
+        description: 'Carpeta con HTML, CSS y JS a publicar (ej. codigo, codigo1 o .)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -25,19 +30,42 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Verificar carpeta web ./codigo
+      - name: Detectar y verificar carpeta web seleccionada
+        id: detect
+        shell: bash
+        env:
+          INPUT_WEB_DIR: ${{ github.event.inputs.web_dir }}
         run: |
-          test -f codigo/index.html
-          test -f codigo/styles.css
-          test -f codigo/app.js
+          WEB_DIR="${INPUT_WEB_DIR}"
+          if [ -z "${WEB_DIR}" ] && [ -f ".deploy-source" ]; then
+            WEB_DIR="$(tr -d '\r\n' < .deploy-source)"
+          fi
+          WEB_DIR="${WEB_DIR:-codigo}"
+          WEB_DIR="${WEB_DIR#./}"
+          WEB_DIR="${WEB_DIR%/}"
+          [ -n "${WEB_DIR}" ] || WEB_DIR="."
+
+          if [[ "${WEB_DIR}" == /* || "${WEB_DIR}" == *".."* ]]; then
+            echo "::error::Carpeta web inválida: '${WEB_DIR}'"
+            exit 1
+          fi
+
+          if [ ! -f "${WEB_DIR}/index.html" ]; then
+            echo "::error::No se encontró '${WEB_DIR}/index.html'. Verifica .deploy-source o la carpeta seleccionada."
+            exit 1
+          fi
+
+          echo "Carpeta web seleccionada: ${WEB_DIR}"
+          ls -la "${WEB_DIR}"
+          echo "web_dir=${WEB_DIR}" >> "${GITHUB_OUTPUT}"
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Empaquetar contenido de ./codigo
+      - name: Empaquetar contenido de la carpeta web
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './codigo'
+          path: './${{ steps.detect.outputs.web_dir }}'
 
       - name: Publicar en GitHub Pages
         id: deployment

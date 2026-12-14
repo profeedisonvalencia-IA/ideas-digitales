@@ -22,23 +22,15 @@ REM Nos ubicamos en la carpeta raiz del proyecto (un nivel arriba de /scripts)
 cd /d "%~dp0.."
 set "PROJECT_ROOT=%CD%"
 
-REM Detectamos automaticamente la carpeta web (.\codigo o raiz)
-if exist "codigo\index.html" (
-    set "WEB_DIR=codigo"
-) else if exist "index.html" (
-    set "WEB_DIR=."
-) else (
-    echo [ERROR] No se encontro "codigo\index.html" ni "index.html" en: %CD%
-    echo Asegurate de mantener este script dentro de la carpeta "scripts".
-    pause
-    exit /b 1
-)
-
-set "STATUS_FILE=%WEB_DIR%\deploy-status.json"
 set "CONFIG_FILE=deploy-config.json"
+set "SOURCE_FILE=.deploy-source"
+set "WEB_DIR="
+set "STATUS_FILE="
+set "DIR_COUNT=0"
 
 REM Valores por defecto y parseo de argumentos CLI
 set "ACTION="
+set "CLI_DIR="
 set "CLI_USER="
 set "CLI_REPO="
 set "CLI_PORT="
@@ -64,6 +56,18 @@ if /i "%~1"=="--check" (
 )
 if /i "%~1"=="--setup" (
     set "ACTION=setup"
+    shift
+    goto PARSE_ARGS
+)
+if /i "%~1"=="--dir" (
+    set "CLI_DIR=%~2"
+    shift
+    shift
+    goto PARSE_ARGS
+)
+if /i "%~1"=="--source" (
+    set "CLI_DIR=%~2"
+    shift
     shift
     goto PARSE_ARGS
 )
@@ -105,12 +109,13 @@ exit /b 1
 :SHOW_HELP
 echo Uso: scripts\deploy.bat [opciones]
 echo.
-echo Asistente integrado para Ideario Digital (.\codigo -^> GitHub Pages):
-echo   (sin opciones)        Abre el menu interactivo.
-echo   --preview             Inicia la vista previa local de .\codigo.
-echo   --deploy              Publica el proyecto en GitHub Pages y actualiza deploy-status.json.
+echo Asistente integrado para publicar sitios estaticos (HTML + CSS + JS -^> GitHub Pages):
+echo   (sin opciones)        Abre el menu interactivo (permite elegir carpeta web).
+echo   --preview             Inicia la vista previa local de la carpeta web elegida.
+echo   --deploy              Publica en GitHub Pages y guarda la carpeta en .deploy-source.
 echo   --check               Verifica archivos web, workflow, Git y autenticacion.
 echo   --setup               Abre el asistente crear-cuenta-github.bat.
+echo   --dir ^<carpeta^>       Carpeta con index.html, styles.css y app.js (ej. codigo, codigo1, .).
 echo   --user ^<usuario^>      Usuario de GitHub (ej. ana-dev).
 echo   --repo ^<repositorio^>  Nombre del repositorio (ej. ideario-digital).
 echo   --port ^<puerto^>       Puerto para vista previa local (por defecto: 8000).
@@ -121,14 +126,20 @@ endlocal
 exit /b 0
 
 :ARGS_DONE
-REM Cargamos configuracion guardada desde deploy-config.json o codigo\deploy-status.json
+call :RESOLVE_WEB_DIR
+if not !ERRORLEVEL!==0 (
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+
+REM Cargamos configuracion guardada desde deploy-config.json o deploy-status.json
 set "CFG_USER="
 set "CFG_REPO=ideario-digital"
 set "CFG_PORT=8000"
 set "CFG_MESSAGE="
 
 call :LOAD_CONFIG_FILE "%CONFIG_FILE%"
-call :LOAD_CONFIG_FILE "%STATUS_FILE%"
+call :LOAD_CONFIG_FILE "!STATUS_FILE!"
 
 if not "!CLI_USER!"=="" set "CFG_USER=!CLI_USER!"
 if not "!CLI_REPO!"=="" set "CFG_REPO=!CLI_REPO!"
@@ -143,28 +154,34 @@ if /i "!ACTION!"=="setup" goto RUN_SETUP
 :MENU
 cls
 echo ============================================================================
-echo   IDEARIO DIGITAL — Asistente de Deploy para Windows (.bat)
+echo   ASISTENTE DE DEPLOY — Windows (.bat)
 echo ============================================================================
 echo.
 echo   Carpeta del proyecto: %CD%
-echo   Aplicacion web:       .\%WEB_DIR%\index.html
+echo   Carpeta web activa:   .\!WEB_DIR!\ (index.html)
+if !DIR_COUNT! GTR 1 echo   Carpetas disponibles: !DIR_LIST_TEXT!
 if not "!CFG_USER!"=="" echo   Configuracion activa: !CFG_USER!/!CFG_REPO!
 echo.
 echo   Que deseas hacer hoy?
 echo.
-echo   [1] Ver .\%WEB_DIR% en local (probar en tu navegador antes de publicar)
+echo   [1] Ver .\!WEB_DIR! en local (probar en tu navegador antes de publicar)
 echo   [2] Publicar GRATIS en GitHub Pages y obtener mi URL publica
-echo   [3] Verificar proyecto y configuracion (diagnostico)
-echo   [4] Crear/configurar cuenta de GitHub (asistente paso a paso)
-echo   [5] Salir
+echo   [3] Cambiar carpeta de codigo web (actual: .\!WEB_DIR!)
+echo   [4] Verificar proyecto y configuracion (diagnostico)
+echo   [5] Crear/configurar cuenta de GitHub (asistente paso a paso)
+echo   [6] Salir
 echo.
-set /p "OPCION=Escribe 1, 2, 3, 4 o 5 y presiona Enter: "
+set /p "OPCION=Escribe 1, 2, 3, 4, 5 o 6 y presiona Enter: "
 
 if "%OPCION%"=="1" goto LOCAL_PREVIEW
 if "%OPCION%"=="2" goto DEPLOY_GITHUB
-if "%OPCION%"=="3" goto RUN_CHECK
-if "%OPCION%"=="4" goto RUN_SETUP
-if "%OPCION%"=="5" goto FIN
+if "%OPCION%"=="3" (
+    call :SELECT_WEB_DIR
+    goto MENU
+)
+if "%OPCION%"=="4" goto RUN_CHECK
+if "%OPCION%"=="5" goto RUN_SETUP
+if "%OPCION%"=="6" goto FIN
 
 echo.
 echo Opcion no valida. Intenta de nuevo.
@@ -172,17 +189,20 @@ timeout /t 2 >nul
 goto MENU
 
 REM ============================================================================
-REM OPCION 1: VISTA PREVIA LOCAL DE .\codigo
+REM OPCION 1: VISTA PREVIA LOCAL
 REM ============================================================================
 :LOCAL_PREVIEW
+if "!NON_INTERACTIVE!"=="0" if "!CLI_DIR!"=="" if !DIR_COUNT! GTR 1 (
+    call :SELECT_WEB_DIR
+)
 echo.
-echo --- Iniciando vista previa local de Ideario Digital (.\%WEB_DIR%) ---
+echo --- Iniciando vista previa local (.\!WEB_DIR!) ---
 where python >nul 2>nul
 if %ERRORLEVEL%==0 (
-    echo Se detecto Python. Sirviendo .\%WEB_DIR% en http://localhost:!CFG_PORT! ...
+    echo Se detecto Python. Sirviendo .\!WEB_DIR! en http://localhost:!CFG_PORT! ...
     echo (Presiona Ctrl + C en esta ventana cuando quieras detener el servidor)
     start "" "http://localhost:!CFG_PORT!"
-    pushd "%WEB_DIR%"
+    pushd "!WEB_DIR!"
     python -m http.server !CFG_PORT!
     popd
     goto FIN
@@ -190,17 +210,17 @@ if %ERRORLEVEL%==0 (
 
 where py >nul 2>nul
 if %ERRORLEVEL%==0 (
-    echo Se detecto Python ^(py^). Sirviendo .\%WEB_DIR% en http://localhost:!CFG_PORT! ...
+    echo Se detecto Python ^(py^). Sirviendo .\!WEB_DIR! en http://localhost:!CFG_PORT! ...
     echo (Presiona Ctrl + C en esta ventana cuando quieras detener el servidor)
     start "" "http://localhost:!CFG_PORT!"
-    pushd "%WEB_DIR%"
+    pushd "!WEB_DIR!"
     py -m http.server !CFG_PORT!
     popd
     goto FIN
 )
 
-echo Python no esta instalado; abriendo %WEB_DIR%\index.html directamente en tu navegador...
-start "" "%CD%\%WEB_DIR%\index.html"
+echo Python no esta instalado; abriendo !WEB_DIR!\index.html directamente en tu navegador...
+start "" "%CD%\!WEB_DIR!\index.html"
 echo.
 echo Listo! Recuerda que "file:///" solo se ve en tu PC.
 echo Cuando quieras compartirla con otros, vuelve y elige la opcion [2].
@@ -209,27 +229,38 @@ if "!ACTION!"=="" goto MENU
 goto FIN
 
 REM ============================================================================
-REM OPCION 3: DIAGNOSTICO DEL PROYECTO
+REM OPCION 4: DIAGNOSTICO DEL PROYECTO
 REM ============================================================================
 :RUN_CHECK
 echo.
 echo ============================================================================
 echo   DIAGNOSTICO DE INTEGRACION Y DEPLOY — Ideario Digital
 echo ============================================================================
-echo   Carpeta raiz: %CD%
-echo   Carpeta web:  %WEB_DIR%\
+echo   Carpeta raiz:        %CD%
+echo   Carpeta web activa:  .\!WEB_DIR!\
+if !DIR_COUNT! GTR 0 echo   Carpetas detectadas: !DIR_LIST_TEXT!
 echo.
 set "CHECK_ERR=0"
-for %%F in (index.html styles.css app.js deploy-status.json) do (
-    if exist "%WEB_DIR%\%%F" (
-        echo   [OK] %WEB_DIR%\%%F
+if exist "!WEB_DIR!\index.html" (
+    echo   [OK] !WEB_DIR!\index.html
+) else (
+    echo   [FALTA] !WEB_DIR!\index.html
+    set "CHECK_ERR=1"
+)
+for %%F in (styles.css app.js) do (
+    if exist "!WEB_DIR!\%%F" (
+        echo   [OK] !WEB_DIR!\%%F
     ) else (
-        echo   [AVISO] Falta %WEB_DIR%\%%F
-        if /i not "%%F"=="deploy-status.json" set "CHECK_ERR=1"
+        echo   [INFO] No se encontro !WEB_DIR!\%%F ^(opcional^)
     )
 )
+if exist "%SOURCE_FILE%" (
+    for /f "usebackq delims=" %%s in ("%SOURCE_FILE%") do echo   [OK] .deploy-source -^> %%s
+) else (
+    echo   [INFO] .deploy-source se creara automaticamente al seleccionar o publicar
+)
 if exist ".github\workflows\deploy-pages.yml" (
-    echo   [OK] .github\workflows\deploy-pages.yml ^(publica .\codigo automaticamente^)
+    echo   [OK] .github\workflows\deploy-pages.yml ^(publica .\!WEB_DIR! automaticamente^)
 ) else (
     echo   [AVISO] No se encontro .github\workflows\deploy-pages.yml
 )
@@ -309,24 +340,17 @@ REM ============================================================================
 REM OPCION 2: DEPLOY GRATIS EN GITHUB PAGES
 REM ============================================================================
 :DEPLOY_GITHUB
+if "!NON_INTERACTIVE!"=="0" if "!CLI_DIR!"=="" if !DIR_COUNT! GTR 1 (
+    call :SELECT_WEB_DIR
+)
 echo.
 echo ============================================================================
-echo   PASO A PASO: PUBLICAR IDEARIO DIGITAL GRATIS EN GITHUB PAGES
+echo   PASO A PASO: PUBLICAR .\!WEB_DIR! GRATIS EN GITHUB PAGES
 echo ============================================================================
 echo.
 
-if not exist "%WEB_DIR%\index.html" (
-    echo [ERROR] Falta %WEB_DIR%\index.html
-    if "!NON_INTERACTIVE!"=="0" pause
-    exit /b 1
-)
-if not exist "%WEB_DIR%\styles.css" (
-    echo [ERROR] Falta %WEB_DIR%\styles.css
-    if "!NON_INTERACTIVE!"=="0" pause
-    exit /b 1
-)
-if not exist "%WEB_DIR%\app.js" (
-    echo [ERROR] Falta %WEB_DIR%\app.js
+if not exist "!WEB_DIR!\index.html" (
+    echo [ERROR] Falta !WEB_DIR!\index.html ^(archivo principal obligatorio^)
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )
@@ -528,8 +552,15 @@ if "!COMMIT_MSG!"=="" (
 )
 
 echo.
-echo [3/6] Sincronizando metadatos de publicacion en %WEB_DIR%\deploy-status.json...
-call :WRITE_DEPLOY_STATUS
+echo [3/6] Guardando carpeta web activa ('!WEB_DIR!') en .deploy-source...
+> "%SOURCE_FILE%" echo !WEB_DIR!
+if exist "!STATUS_FILE!" (
+    echo       Sincronizando metadatos de publicacion en !WEB_DIR!\deploy-status.json...
+    call :WRITE_DEPLOY_STATUS
+) else if /i "!WEB_DIR!"=="codigo" (
+    echo       Sincronizando metadatos de publicacion en !WEB_DIR!\deploy-status.json...
+    call :WRITE_DEPLOY_STATUS
+)
 
 echo [4/6] Preparando archivos y guardando cambios (git add + git commit)...
 git add .
@@ -607,10 +638,11 @@ echo.
 echo   Tu direccion URL publica sera:
 echo     !PUBLIC_URL!
 echo.
+echo   - Carpeta web publicada:   .\!WEB_DIR! ^(guardada en .deploy-source^)
 echo   - Estado GitHub Pages:     !PAGES_NOTE!
 echo   - Ya la copiamos a tu portapapeles (puedes pegarla con Ctrl + V).
 echo   - Tambien quedo guardada en: MI-URL-PUBLICA.txt
-echo   - Web sincronizada en:       %WEB_DIR%\deploy-status.json
+if exist "!STATUS_FILE!" echo   - Web sincronizada en:       !WEB_DIR!\deploy-status.json
 echo.
 echo   SI ES TU PRIMERA VEZ SIN 'gh', ACTIVA GITHUB PAGES EN 10 SEGUNDOS:
 echo     1. Abre: !PAGES_SETTINGS_URL!
@@ -632,8 +664,109 @@ endlocal
 exit /b 0
 
 REM ============================================================================
-REM SUBRUTINAS AUXILIARES (lectura/escritura de JSON compartido con ./codigo)
+REM SUBRUTINAS AUXILIARES (selector de carpeta web, validacion y JSON)
 REM ============================================================================
+:DISCOVER_WEB_DIRS
+set "DIR_COUNT=0"
+set "DIR_LIST_TEXT="
+for /d %%D in (*) do (
+    set "CAND=%%D"
+    if /i not "!CAND!"=="scripts" if /i not "!CAND!"=="documentos" if /i not "!CAND!"=="node_modules" (
+        if not "!CAND:~0,1!"=="." (
+            if exist "!CAND!\index.html" (
+                set /a DIR_COUNT+=1
+                set "DIR_OPT_!DIR_COUNT!=!CAND!"
+                if "!DIR_LIST_TEXT!"=="" (
+                    set "DIR_LIST_TEXT=!CAND!"
+                ) else (
+                    set "DIR_LIST_TEXT=!DIR_LIST_TEXT!, !CAND!"
+                )
+            )
+        )
+    )
+)
+if exist "index.html" (
+    set /a DIR_COUNT+=1
+    set "DIR_OPT_!DIR_COUNT!=."
+    if "!DIR_LIST_TEXT!"=="" (
+        set "DIR_LIST_TEXT=."
+    ) else (
+        set "DIR_LIST_TEXT=!DIR_LIST_TEXT!, ."
+    )
+)
+exit /b 0
+
+:RESOLVE_WEB_DIR
+call :DISCOVER_WEB_DIRS
+if not "!CLI_DIR!"=="" (
+    set "TRY_DIR=!CLI_DIR!"
+    set "TRY_DIR=!TRY_DIR:./=!"
+    set "TRY_DIR=!TRY_DIR:.\=!"
+    if exist "!TRY_DIR!\index.html" (
+        set "WEB_DIR=!TRY_DIR!"
+        set "STATUS_FILE=!WEB_DIR!\deploy-status.json"
+        exit /b 0
+    )
+    echo [ERROR] La carpeta '!CLI_DIR!' no existe o no contiene 'index.html'.
+    if !DIR_COUNT! GTR 0 echo Carpetas validas detectadas: !DIR_LIST_TEXT!
+    exit /b 1
+)
+if exist "%SOURCE_FILE%" (
+    for /f "usebackq delims=" %%s in ("%SOURCE_FILE%") do (
+        if exist "%%s\index.html" (
+            set "WEB_DIR=%%s"
+            set "STATUS_FILE=!WEB_DIR!\deploy-status.json"
+            exit /b 0
+        )
+    )
+)
+if exist "codigo\index.html" (
+    set "WEB_DIR=codigo"
+    set "STATUS_FILE=codigo\deploy-status.json"
+    exit /b 0
+)
+if !DIR_COUNT! GTR 0 (
+    set "WEB_DIR=!DIR_OPT_1!"
+    set "STATUS_FILE=!WEB_DIR!\deploy-status.json"
+    exit /b 0
+)
+echo [ERROR] No se encontro ninguna carpeta con 'index.html' en: %CD%
+exit /b 1
+
+:SELECT_WEB_DIR
+call :DISCOVER_WEB_DIRS
+echo.
+echo Carpetas de codigo web detectadas ^(con index.html^):
+for /l %%i in (1,1,!DIR_COUNT!) do (
+    set "ITEM=!DIR_OPT_%%i!"
+    if /i "!ITEM!"=="!WEB_DIR!" (
+        echo   [%%i] !ITEM!  ^(actual^)
+    ) else (
+        echo   [%%i] !ITEM!
+    )
+)
+echo   Tambien puedes escribir el nombre de cualquier subcarpeta ^(ej. codigo1^).
+echo.
+:LOOP_WEB_DIR
+set "DIR_CHOICE="
+set /p "DIR_CHOICE=Carpeta a usar [!WEB_DIR!] (numero, nombre o Enter para mantener): "
+if "!DIR_CHOICE!"=="" exit /b 0
+set "CHOSEN_DIR=!DIR_CHOICE!"
+for /l %%i in (1,1,!DIR_COUNT!) do (
+    if "!DIR_CHOICE!"=="%%i" set "CHOSEN_DIR=!DIR_OPT_%%i!"
+)
+set "CHOSEN_DIR=!CHOSEN_DIR:./=!"
+set "CHOSEN_DIR=!CHOSEN_DIR:.\=!"
+if exist "!CHOSEN_DIR!\index.html" (
+    set "WEB_DIR=!CHOSEN_DIR!"
+    set "STATUS_FILE=!WEB_DIR!\deploy-status.json"
+    > "%SOURCE_FILE%" echo !WEB_DIR!
+    echo Carpeta web activa: .\!WEB_DIR!
+    exit /b 0
+)
+echo [ERROR] No se encontro '!CHOSEN_DIR!\index.html'. Escribe una carpeta valida.
+goto LOOP_WEB_DIR
+
 :DETECT_GH_USER
 for /f "delims=" %%u in ('gh api user --jq .login 2^>nul') do set "GH_AUTH_USER=%%u"
 exit /b 0

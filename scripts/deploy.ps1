@@ -23,6 +23,8 @@ EJEMPLOS DIRECTOS (generados también por la sección "Publicar" de la web):
 param(
     [ValidateSet("", "preview", "deploy", "check", "setup")]
     [string]$Action = "",
+    [Alias("Source")]
+    [string]$Dir = "",
     [string]$User = "",
     [string]$Repo = "",
     [int]$Port = 0,
@@ -38,12 +40,13 @@ if ($Help) {
     Write-Host @"
 Uso: powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 [parámetros]
 
-Asistente integrado para Ideario Digital (.\codigo -> GitHub Pages):
-  (sin parámetros)     Abre el menú interactivo.
-  -Action preview      Inicia la vista previa local de .\codigo.
-  -Action deploy       Publica el proyecto en GitHub Pages y actualiza deploy-status.json.
+Asistente integrado para publicar sitios estáticos (HTML + CSS + JS -> GitHub Pages):
+  (sin parámetros)     Abre el menú interactivo (permite elegir carpeta web).
+  -Action preview      Inicia la vista previa local de la carpeta web elegida.
+  -Action deploy       Publica en GitHub Pages y guarda la carpeta activa en .deploy-source.
   -Action check        Verifica archivos web, workflow, Git y autenticación.
   -Action setup        Abre el asistente crear-cuenta-github.ps1.
+  -Dir <carpeta>       Carpeta con index.html, styles.css y app.js (ej. codigo, codigo1, .).
   -User <usuario>      Usuario de GitHub (ej. ana-dev).
   -Repo <repositorio>  Nombre del repositorio (ej. ideario-digital).
   -Port <puerto>       Puerto para vista previa local (por defecto: 8000).
@@ -55,27 +58,17 @@ Asistente integrado para Ideario Digital (.\codigo -> GitHub Pages):
 }
 
 # ------------------------------------------------------------------------------
-# 1. UBICARNOS EN LA CARPETA RAÍZ Y DETECTAR .\codigo AUTOMÁTICAMENTE
+# 1. UBICARNOS EN LA CARPETA RAÍZ Y RUTAS DE CONFIGURACIÓN
 # ------------------------------------------------------------------------------
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -Path $ProjectRoot
 
-if (Test-Path -Path (Join-Path $ProjectRoot "codigo\index.html")) {
-    $WebDir = "codigo"
-    $WebDirAbs = Join-Path $ProjectRoot "codigo"
-}
-elseif (Test-Path -Path (Join-Path $ProjectRoot "index.html")) {
-    $WebDir = "."
-    $WebDirAbs = $ProjectRoot
-}
-else {
-    Write-Host "[ERROR] No se encontró 'codigo\index.html' ni 'index.html' en: $ProjectRoot" -ForegroundColor Red
-    Write-Host "Asegúrate de mantener este script dentro de la carpeta 'scripts'." -ForegroundColor Yellow
-    exit 1
-}
-
-$StatusFile = Join-Path $WebDirAbs "deploy-status.json"
 $ConfigFile = Join-Path $ProjectRoot "deploy-config.json"
+$SourceFile = Join-Path $ProjectRoot ".deploy-source"
+$script:WebDir = ""
+$script:WebDirAbs = ""
+$script:StatusFile = ""
+$script:DiscoveredDirs = @()
 
 # ------------------------------------------------------------------------------
 # 2. FUNCIONES AUXILIARES
@@ -397,36 +390,184 @@ function Test-GhAuthenticated {
     }
 }
 
-function Test-WebAssets {
-    $ok = $true
-    foreach ($file in @("index.html", "styles.css", "app.js")) {
-        if (-not (Test-Path -Path (Join-Path $WebDirAbs $file))) {
-            Write-Host "  [FALTA] $WebDir\$file" -ForegroundColor Red
-            $ok = $false
+function ConvertTo-NormalizedWebDir {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return "." }
+    $v = $Raw.Trim().Replace("\", "/")
+    while ($v.StartsWith("./")) { $v = $v.Substring(2) }
+    $v = $v.TrimEnd("/")
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -eq ".") { return "." }
+    return $v
+}
+
+function Test-SafeWebDir {
+    param([string]$DirName)
+    if ([string]::IsNullOrWhiteSpace($DirName)) { return $false }
+    if ($DirName.StartsWith("/") -or $DirName.Contains("..") -or ($DirName -match "^[A-Za-z]:")) { return $false }
+    $abs = if ($DirName -eq ".") { $ProjectRoot } else { Join-Path $ProjectRoot ($DirName.Replace("/", "\")) }
+    return (Test-Path -Path (Join-Path $abs "index.html") -PathType Leaf)
+}
+
+function Set-ActiveWebDir {
+    param([string]$DirName)
+    $norm = ConvertTo-NormalizedWebDir $DirName
+    if (-not (Test-SafeWebDir $norm)) { return $false }
+    $script:WebDir = $norm
+    $script:WebDirAbs = if ($norm -eq ".") { $ProjectRoot } else { Join-Path $ProjectRoot ($norm.Replace("/", "\")) }
+    $script:StatusFile = Join-Path $script:WebDirAbs "deploy-status.json"
+    return $true
+}
+
+function Save-ActiveWebDir {
+    [System.IO.File]::WriteAllText($SourceFile, "$($script:WebDir)`n", (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Find-WebDirs {
+    $found = New-Object System.Collections.Generic.List[string]
+    $skip = @("scripts", "documentos", "node_modules")
+    Get-ChildItem -Path $ProjectRoot -Directory | Sort-Object Name | ForEach-Object {
+        if (-not $_.Name.StartsWith(".") -and ($skip -notcontains $_.Name)) {
+            if (Test-Path -Path (Join-Path $_.FullName "index.html") -PathType Leaf) {
+                $found.Add($_.Name)
+            }
         }
     }
-    return $ok
+    if (Test-Path -Path (Join-Path $ProjectRoot "index.html") -PathType Leaf) {
+        $found.Add(".")
+    }
+    $script:DiscoveredDirs = $found.ToArray()
+}
+
+function Get-WebDirFilesSummary {
+    param([string]$DirName)
+    $abs = if ($DirName -eq ".") { $ProjectRoot } else { Join-Path $ProjectRoot ($DirName.Replace("/", "\")) }
+    $tags = @()
+    foreach ($f in @("index.html", "styles.css", "app.js")) {
+        if (Test-Path -Path (Join-Path $abs $f) -PathType Leaf) { $tags += $f }
+    }
+    return ($tags -join ", ")
+}
+
+function Initialize-WebDir {
+    Find-WebDirs
+
+    if (-not [string]::IsNullOrWhiteSpace($Dir)) {
+        if (-not (Set-ActiveWebDir $Dir)) {
+            Write-Host "[ERROR] La carpeta '$Dir' no existe o no contiene 'index.html'." -ForegroundColor Red
+            if ($script:DiscoveredDirs.Count -gt 0) {
+                Write-Host "Carpetas válidas detectadas: $($script:DiscoveredDirs -join ', ')" -ForegroundColor Yellow
+            }
+            exit 1
+        }
+        return
+    }
+
+    $cfgObj = Read-JsonFileSafe -Path $ConfigFile
+    if ($cfgObj -and $cfgObj.webDir -and (Set-ActiveWebDir ([string]$cfgObj.webDir))) { return }
+
+    if (Test-Path -Path $SourceFile -PathType Leaf) {
+        $saved = (Get-Content -Path $SourceFile -Raw -Encoding UTF8).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($saved) -and (Set-ActiveWebDir $saved)) { return }
+    }
+
+    if (Set-ActiveWebDir "codigo") { return }
+
+    if ($script:DiscoveredDirs.Count -gt 0) {
+        [void](Set-ActiveWebDir $script:DiscoveredDirs[0])
+        return
+    }
+
+    Write-Host "[ERROR] No se encontró ninguna carpeta con 'index.html' en: $ProjectRoot" -ForegroundColor Red
+    Write-Host "Crea una carpeta (ej. 'codigo' o 'codigo1') con tu archivo index.html y vuelve a intentarlo." -ForegroundColor Yellow
+    exit 1
+}
+
+function Select-WebDirInteractive {
+    param([string]$Title = "Selecciona la carpeta con tu código HTML, CSS y JS")
+    Find-WebDirs
+
+    Write-Host ""
+    Write-Host "${Title}:" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $script:DiscoveredDirs.Count; $i++) {
+        $d = $script:DiscoveredDirs[$i]
+        $filesDesc = Get-WebDirFilesSummary $d
+        $mark = if ($d -eq $script:WebDir) { " (actual)" } else { "" }
+        Write-Host "  [$($i + 1)] $d  ($filesDesc)$mark"
+    }
+    Write-Host "  También puedes escribir el nombre de cualquier subcarpeta (ej. codigo1)." -ForegroundColor DarkGray
+    Write-Host ""
+
+    while ($true) {
+        $choice = (Read-Host "Carpeta a usar [$($script:WebDir)] (número, nombre o Enter para mantener)").Trim()
+        if ([string]::IsNullOrWhiteSpace($choice)) { break }
+
+        $chosen = $choice
+        if ($choice -match "^\d+$") {
+            $idx = [int]$choice - 1
+            if ($idx -ge 0 -and $idx -lt $script:DiscoveredDirs.Count) {
+                $chosen = $script:DiscoveredDirs[$idx]
+            }
+            else {
+                Write-Host "[ERROR] Número fuera de rango. Elige entre 1 y $($script:DiscoveredDirs.Count), o escribe el nombre de la carpeta." -ForegroundColor Red
+                continue
+            }
+        }
+
+        if (Set-ActiveWebDir $chosen) {
+            Save-ActiveWebDir
+            Write-Host "Carpeta web activa: .\$($script:WebDir)" -ForegroundColor Green
+            break
+        }
+        else {
+            Write-Host "[ERROR] No se encontró '$chosen\index.html'. Escribe una carpeta válida." -ForegroundColor Red
+        }
+    }
+}
+
+function Test-WebAssets {
+    if (-not (Test-Path -Path (Join-Path $script:WebDirAbs "index.html") -PathType Leaf)) {
+        Write-Host "  [FALTA] $($script:WebDir)\index.html (archivo principal obligatorio)" -ForegroundColor Red
+        return $false
+    }
+    return $true
 }
 
 function Invoke-Diagnostics {
     Write-Banner "DIAGNÓSTICO DE INTEGRACIÓN Y DEPLOY — Ideario Digital"
-    Write-Host "  Carpeta raíz: $ProjectRoot" -ForegroundColor DarkGray
-    Write-Host "  Carpeta web:  $WebDir\" -ForegroundColor DarkGray
+    Write-Host "  Carpeta raíz:        $ProjectRoot" -ForegroundColor DarkGray
+    Write-Host "  Carpeta web activa:  .\$($script:WebDir)\" -ForegroundColor DarkGray
+    if ($script:DiscoveredDirs.Count -gt 0) {
+        Write-Host "  Carpetas detectadas: $($script:DiscoveredDirs -join ', ')" -ForegroundColor DarkGray
+    }
     Write-Host ""
 
     $allOk = $true
-    foreach ($f in @("index.html", "styles.css", "app.js", "deploy-status.json")) {
-        if (Test-Path -Path (Join-Path $WebDirAbs $f)) {
-            Write-Host "  [OK] $WebDir\$f" -ForegroundColor Green
+    if (Test-Path -Path (Join-Path $script:WebDirAbs "index.html") -PathType Leaf) {
+        Write-Host "  [OK] $($script:WebDir)\index.html" -ForegroundColor Green
+    }
+    else {
+        Write-Host "  [FALTA] $($script:WebDir)\index.html" -ForegroundColor Red
+        $allOk = $false
+    }
+
+    foreach ($f in @("styles.css", "app.js")) {
+        if (Test-Path -Path (Join-Path $script:WebDirAbs $f) -PathType Leaf) {
+            Write-Host "  [OK] $($script:WebDir)\$f" -ForegroundColor Green
         }
         else {
-            Write-Host "  [AVISO] Falta $WebDir\$f" -ForegroundColor Yellow
-            if ($f -ne "deploy-status.json") { $allOk = $false }
+            Write-Host "  [INFO] No se encontró $($script:WebDir)\$f (opcional si usas otros nombres o CSS/JS embebido)" -ForegroundColor Yellow
         }
     }
 
+    if (Test-Path -Path $SourceFile -PathType Leaf) {
+        Write-Host "  [OK] .deploy-source -> $((Get-Content -Path $SourceFile -Raw -Encoding UTF8).Trim())" -ForegroundColor Green
+    }
+    else {
+        Write-Host "  [INFO] .deploy-source se creará automáticamente al seleccionar o publicar" -ForegroundColor DarkGray
+    }
+
     if (Test-Path -Path (Join-Path $ProjectRoot ".github\workflows\deploy-pages.yml")) {
-        Write-Host "  [OK] .github\workflows\deploy-pages.yml (publica .\codigo automáticamente)" -ForegroundColor Green
+        Write-Host "  [OK] .github\workflows\deploy-pages.yml (publica .\$($script:WebDir) automáticamente)" -ForegroundColor Green
     }
     else {
         Write-Host "  [AVISO] No se encontró .github\workflows\deploy-pages.yml" -ForegroundColor Yellow
@@ -523,7 +664,11 @@ function Invoke-Diagnostics {
 
 function Invoke-LocalPreview {
     param($Config)
-    Write-Banner "Iniciando vista previa local de Ideario Digital (.\$WebDir)"
+    if ((-not $NonInteractive) -and [string]::IsNullOrWhiteSpace($Dir) -and ($script:DiscoveredDirs.Count -gt 1)) {
+        Select-WebDirInteractive -Title "Elige qué carpeta de código deseas previsualizar"
+    }
+
+    Write-Banner "Iniciando vista previa local (.\$($script:WebDir))"
     $localUrl = "http://localhost:$($Config.Port)"
 
     if (Test-CommandExists "python") {
@@ -562,10 +707,14 @@ function Invoke-LocalPreview {
 
 function Invoke-GitHubDeploy {
     param($Config)
-    Write-Banner "Publicando Ideario Digital gratis en GitHub Pages"
+    if ((-not $NonInteractive) -and [string]::IsNullOrWhiteSpace($Dir) -and ($script:DiscoveredDirs.Count -gt 1)) {
+        Select-WebDirInteractive -Title "Elige qué carpeta de código (HTML + CSS + JS) deseas publicar"
+    }
+
+    Write-Banner "Publicando .\$($script:WebDir) gratis en GitHub Pages"
 
     if (-not (Test-WebAssets)) {
-        Write-Host "[ERROR] Faltan archivos principales de la aplicación web en .\$WebDir." -ForegroundColor Red
+        Write-Host "[ERROR] Falta 'index.html' en la carpeta seleccionada (.\$($script:WebDir))." -ForegroundColor Red
         exit 1
     }
 
@@ -764,19 +913,23 @@ function Invoke-GitHubDeploy {
         }
     }
 
-    # Paso 4: Sincronizar .\codigo\deploy-status.json
+    # Paso 4: Guardar carpeta seleccionada (.deploy-source) y sincronizar deploy-status.json si aplica
     Write-Host ""
-    Write-Host "[3/6] Sincronizando metadatos de publicación en $WebDir\deploy-status.json..." -ForegroundColor Cyan
-    Save-DeployStatus `
-        -Status "deployed" `
-        -GhUser $ghUser `
-        -GhRepo $ghRepo `
-        -PublicUrl $publicUrl `
-        -RepoUrl $repoUrl `
-        -PagesSettingsUrl $settingsPagesUrl `
-        -PreviewPort $Config.Port `
-        -CommitMessage $commitMsg `
-        -DeployMethod $deployMethod
+    Write-Host "[3/6] Guardando carpeta web activa ('$($script:WebDir)') en .deploy-source..." -ForegroundColor Cyan
+    Save-ActiveWebDir
+    if ((Test-Path -Path $script:StatusFile -PathType Leaf) -or ($script:WebDir -eq "codigo")) {
+        Write-Host "      Sincronizando metadatos de publicación en $($script:WebDir)\deploy-status.json..." -ForegroundColor Cyan
+        Save-DeployStatus `
+            -Status "deployed" `
+            -GhUser $ghUser `
+            -GhRepo $ghRepo `
+            -PublicUrl $publicUrl `
+            -RepoUrl $repoUrl `
+            -PagesSettingsUrl $settingsPagesUrl `
+            -PreviewPort $Config.Port `
+            -CommitMessage $commitMsg `
+            -DeployMethod $deployMethod
+    }
 
     # Paso 5: git add + git commit
     Write-Host "[4/6] Empaquetando archivos (git add . + git commit)..." -ForegroundColor Cyan
@@ -887,10 +1040,13 @@ $settingsPagesUrl
     Write-Host "  Tu dirección URL pública:" -ForegroundColor White
     Write-Host "  $(if ($publicUrl) { $publicUrl } else { 'Revisa Settings -> Pages en GitHub' })" -ForegroundColor Green
     Write-Host ""
+    Write-Host "  - Carpeta web publicada:   .\$($script:WebDir) (guardada en .deploy-source)" -ForegroundColor DarkGray
     Write-Host "  - Estado GitHub Pages:     $pagesAutoNote" -ForegroundColor DarkGray
     Write-Host "  - Copiada al portapapeles: $copiedNote" -ForegroundColor DarkGray
     Write-Host "  - Guardada también en:     MI-URL-PUBLICA.txt" -ForegroundColor DarkGray
-    Write-Host "  - Web sincronizada en:     $WebDir\deploy-status.json" -ForegroundColor DarkGray
+    if (Test-Path -Path $script:StatusFile -PathType Leaf) {
+        Write-Host "  - Web sincronizada en:     $($script:WebDir)\deploy-status.json" -ForegroundColor DarkGray
+    }
     Write-Host ""
     Write-Host "  SI ES TU PRIMER DEPLOY SIN 'gh', ACTIVA PAGES EN 3 CLICS:" -ForegroundColor Yellow
     Write-Host "    1. Abre: $settingsPagesUrl"
@@ -910,6 +1066,7 @@ $settingsPagesUrl
 # ------------------------------------------------------------------------------
 # 3. EJECUCIÓN DIRECTA O MENÚ PRINCIPAL
 # ------------------------------------------------------------------------------
+Initialize-WebDir
 $Config = Get-SavedConfig
 
 switch ($Action) {
@@ -936,41 +1093,54 @@ switch ($Action) {
     }
 }
 
-Write-Banner "IDEARIO DIGITAL — Asistente de Deploy PowerShell (.ps1)"
-Write-Host "Carpeta del proyecto: $ProjectRoot" -ForegroundColor DarkGray
-Write-Host "Aplicación web:       .\$WebDir\index.html" -ForegroundColor DarkGray
-if (-not [string]::IsNullOrWhiteSpace($Config.User)) {
-    Write-Host "Configuración activa: $($Config.User)/$($Config.Repo)" -ForegroundColor Green
-}
-Write-Host ""
-Write-Host "  [1] Vista previa local (ver .\$WebDir en el navegador antes de subirlo)"
-Write-Host "  [2] Publicar GRATIS en GitHub Pages y obtener tu URL pública"
-Write-Host "  [3] Verificar proyecto y configuración (diagnóstico)"
-Write-Host "  [4] Crear/configurar cuenta de GitHub (asistente paso a paso)"
-Write-Host "  [5] Salir"
-Write-Host ""
-
-$choice = Read-Host "Elige una opción (1, 2, 3, 4 o 5)"
-
-switch ($choice) {
-    "1" { Invoke-LocalPreview -Config $Config }
-    "2" { Invoke-GitHubDeploy -Config $Config }
-    "3" { exit (Invoke-Diagnostics) }
-    "4" {
-        $setupScript = Join-Path $PSScriptRoot "crear-cuenta-github.ps1"
-        if (Test-Path -Path $setupScript) {
-            & $setupScript
-        }
-        else {
-            Write-Host "[ERROR] No se encontró scripts\crear-cuenta-github.ps1" -ForegroundColor Red
-            exit 1
-        }
+:MainMenu while ($true) {
+    Write-Banner "ASISTENTE DE DEPLOY — Windows PowerShell (.ps1)"
+    Write-Host "Carpeta del proyecto: $ProjectRoot" -ForegroundColor DarkGray
+    Write-Host "Carpeta web activa:   .\$($script:WebDir)\ (index.html)" -ForegroundColor Green
+    if ($script:DiscoveredDirs.Count -gt 1) {
+        Write-Host "Carpetas disponibles: $($script:DiscoveredDirs -join ', ')" -ForegroundColor DarkGray
     }
-    "5" {
-        Write-Host "¡Hasta pronto! Revisa GUIA-DEPLOY.md cuando quieras publicar." -ForegroundColor Cyan
+    if (-not [string]::IsNullOrWhiteSpace($Config.User)) {
+        Write-Host "Configuración activa: $($Config.User)/$($Config.Repo)" -ForegroundColor Green
     }
-    default {
-        Write-Host "Opción no reconocida. Vuelve a ejecutar el script y elige una opción del 1 al 5." -ForegroundColor Red
-        exit 1
+    Write-Host ""
+    Write-Host "  [1] Vista previa local (ver .\$($script:WebDir) en el navegador antes de subirlo)"
+    Write-Host "  [2] Publicar GRATIS en GitHub Pages y obtener tu URL pública"
+    Write-Host "  [3] Cambiar carpeta de código web (actual: .\$($script:WebDir))"
+    Write-Host "  [4] Verificar proyecto y configuración (diagnóstico)"
+    Write-Host "  [5] Crear/configurar cuenta de GitHub (asistente paso a paso)"
+    Write-Host "  [6] Salir"
+    Write-Host ""
+
+    $choice = Read-Host "Elige una opción (1-6)"
+
+    switch ($choice) {
+        "1" { Invoke-LocalPreview -Config $Config; break MainMenu }
+        "2" { Invoke-GitHubDeploy -Config $Config; break MainMenu }
+        "3" {
+            Select-WebDirInteractive -Title "Cambiar carpeta activa de código HTML, CSS y JS"
+            $Config = Get-SavedConfig
+            continue MainMenu
+        }
+        "4" { exit (Invoke-Diagnostics) }
+        "5" {
+            $setupScript = Join-Path $PSScriptRoot "crear-cuenta-github.ps1"
+            if (Test-Path -Path $setupScript) {
+                & $setupScript
+                break MainMenu
+            }
+            else {
+                Write-Host "[ERROR] No se encontró scripts\crear-cuenta-github.ps1" -ForegroundColor Red
+                exit 1
+            }
+        }
+        "6" {
+            Write-Host "¡Hasta pronto! Revisa documentos\GUIA-DEPLOY.md cuando quieras publicar." -ForegroundColor Cyan
+            break MainMenu
+        }
+        default {
+            Write-Host "Opción no reconocida. Elige un número del 1 al 6." -ForegroundColor Red
+            continue MainMenu
+        }
     }
 }

@@ -42,15 +42,13 @@ https://tu-usuario.github.io/ideario-digital/
 
 ```text
 .
+├── .deploy-source              # Guarda la carpeta web seleccionada (ej. codigo o codigoA)
 ├── .github/workflows/
-│   └── deploy-pages.yml        # Workflow oficial que publica ./codigo en GitHub Pages
+│   └── deploy-pages.yml        # Workflow oficial que publica la carpeta de .deploy-source
 ├── .gitignore                  # Lista de archivos temporales que Git debe ignorar
 ├── .nojekyll                   # Evita conflictos con Jekyll en GitHub Pages
-├── codigo/
-│   ├── index.html              # Página web principal de Ideario Digital
-│   ├── styles.css              # Estilos visuales, modo claro/oscuro y diseño responsive
-│   ├── app.js                  # Lógica de la app, catalizador, checklist y asistente de deploy
-│   └── deploy-status.json      # Metadatos sincronizados automáticamente por los scripts
+├── codigo/                     # Carpeta de código web (index.html, styles.css, app.js)
+├── codigoA/                    # Otra carpeta de código web opcional (puedes tener varias)
 ├── documentos/
 │   ├── GUIA-DEPLOY.md          # Esta guía paso a paso
 │   └── paso_a_paso.md          # Tutorial desde cero absoluto (incluye crear cuenta en GitHub)
@@ -58,12 +56,12 @@ https://tu-usuario.github.io/ideario-digital/
     ├── crear-cuenta-github.bat # Asistente de cuenta GitHub para Windows (CMD)
     ├── crear-cuenta-github.ps1 # Asistente de cuenta GitHub para Windows (PowerShell)
     ├── crear-cuenta-github.sh  # Asistente de cuenta GitHub para Linux / macOS
-    ├── deploy.bat              # Script de vista previa, diagnóstico y deploy (Windows CMD)
-    ├── deploy.ps1              # Script de vista previa, diagnóstico y deploy (PowerShell)
-    └── deploy.sh               # Script de vista previa, diagnóstico y deploy (Linux / macOS)
+    ├── deploy.bat              # Script de vista previa, selector de carpeta y deploy (CMD)
+    ├── deploy.ps1              # Script de vista previa, selector de carpeta y deploy (PowerShell)
+    └── deploy.sh               # Script de vista previa, selector de carpeta y deploy (Linux / macOS)
 ```
 
-> **Regla de oro para novatos:** El archivo principal de la web **siempre** debe llamarse `index.html` (todo en minúsculas) dentro de la carpeta `codigo/`. El workflow `.github/workflows/deploy-pages.yml` publica automáticamente el contenido de `codigo/` en GitHub Pages.
+> **Regla de oro para novatos:** El archivo principal de tu carpeta web **siempre** debe llamarse `index.html` (todo en minúsculas). Puedes tener varias carpetas con proyectos HTML + CSS + JS (por ejemplo `codigo/`, `codigoA/`, `mi-web/`) y elegir cuál previsualizar o publicar desde el asistente. El archivo `.deploy-source` le indica automáticamente a `.github/workflows/deploy-pages.yml` qué carpeta publicar en GitHub Pages.
 
 ---
 
@@ -145,27 +143,28 @@ GitHub Pages es la forma estándar que usan desarrolladores y estudiantes de tod
 4. Al finalizar, el script imprimirá tu URL pública y la guardará en `MI-URL-PUBLICA.txt`.
 
 > 💡 **Extras automáticos de los scripts:**
+> - **Selector de carpeta web (`codigo`, `codigoA`, etc.):** Los scripts detectan automáticamente todas las carpetas que contienen `index.html`. Cuando hay más de una, te dejan elegir cuál previsualizar o publicar (o cambiarla desde la opción `[3]` del menú) y guardan tu elección en `.deploy-source` para que GitHub Actions publique exactamente esa carpeta.
 > - **Autodetección con GitHub CLI (`gh`):** Si tienes instalada la herramienta oficial `gh` con sesión iniciada (`gh auth login`), los scripts detectan automáticamente tu **usuario real de GitHub**, verifican si el repositorio existe, ofrecen **crearlo en público** y **activan GitHub Pages con GitHub Actions** automáticamente.
-> - **Validación y protección contra errores:** Los scripts validan el usuario y el nombre del repositorio antes de tocar Git o `codigo/deploy-status.json` (por ejemplo, si escribes por error un correo con `@`, te avisan claramente y te dejan corregirlo). Si ya habías guardado un remoto `origin` inválido en un intento previo, también lo detectan y te ayudan a repararlo.
+> - **Validación y protección contra errores:** Los scripts validan el usuario y el nombre del repositorio antes de tocar Git o `deploy-status.json` (por ejemplo, si escribes por error un correo con `@`, te avisan claramente y te dejan corregirlo). Si ya habías guardado un remoto `origin` inválido en un intento previo, también lo detectan y te ayudan a repararlo.
 
 ---
 
 ### Comandos directos y diagnóstico (`--check`)
 
-Además del menú interactivo (opciones `[1]` Vista previa, `[2]` Publicar, `[3]` Diagnóstico, `[4]` Configurar cuenta, `[5]` Salir), puedes ejecutar acciones directas desde la terminal:
+Además del menú interactivo (opciones `[1]` Vista previa, `[2]` Publicar, `[3]` Cambiar carpeta de código web, `[4]` Diagnóstico, `[5]` Configurar cuenta, `[6]` Salir), puedes ejecutar acciones directas desde la terminal indicando la carpeta con `--dir` / `-Dir`:
 
-- **Verificar estado del proyecto, Git, `gh` y remoto `origin`:**
-  - Linux / macOS: `./scripts/deploy.sh --check`
-  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action check`
-  - Windows CMD: `scripts\deploy.bat --check`
-- **Publicar o corregir usuario/repositorio directamente:**
-  - Linux / macOS: `./scripts/deploy.sh --deploy --user tu-usuario --repo ideario-digital`
-  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -User tu-usuario -Repo ideario-digital`
-  - Windows CMD: `scripts\deploy.bat --deploy --user tu-usuario --repo ideario-digital`
-- **Vista previa local rápida de `./codigo`:**
-  - Linux / macOS: `./scripts/deploy.sh --preview --port 8000`
-  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action preview -Port 8000`
-  - Windows CMD: `scripts\deploy.bat --preview --port 8000`
+- **Verificar estado del proyecto, carpetas detectadas, Git, `gh` y remoto `origin`:**
+  - Linux / macOS: `./scripts/deploy.sh --check --dir codigo`
+  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action check -Dir codigo`
+  - Windows CMD: `scripts\deploy.bat --check --dir codigo`
+- **Publicar una carpeta específica (o corregir usuario/repositorio):**
+  - Linux / macOS: `./scripts/deploy.sh --deploy --dir codigoA --user tu-usuario --repo ideario-digital`
+  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action deploy -Dir codigoA -User tu-usuario -Repo ideario-digital`
+  - Windows CMD: `scripts\deploy.bat --deploy --dir codigoA --user tu-usuario --repo ideario-digital`
+- **Vista previa local rápida de la carpeta elegida:**
+  - Linux / macOS: `./scripts/deploy.sh --preview --dir codigo --port 8000`
+  - PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Action preview -Dir codigo -Port 8000`
+  - Windows CMD: `scripts\deploy.bat --preview --dir codigo --port 8000`
 
 ---
 

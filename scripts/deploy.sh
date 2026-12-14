@@ -36,31 +36,24 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 2. DETECTAR CARPETA RAÍZ Y CARPETA WEB (./codigo) AUTOMÁTICAMENTE
+# 2. DETECTAR CARPETA RAÍZ Y RUTAS DE CONFIGURACIÓN
 # ------------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-if [[ -f "${PROJECT_ROOT}/codigo/index.html" ]]; then
-  WEB_DIR="codigo"
-  WEB_DIR_ABS="${PROJECT_ROOT}/codigo"
-elif [[ -f "${PROJECT_ROOT}/index.html" ]]; then
-  WEB_DIR="."
-  WEB_DIR_ABS="${PROJECT_ROOT}"
-else
-  echo -e "${C_RED}[ERROR] No se encontró 'codigo/index.html' ni 'index.html' en: ${PROJECT_ROOT}${C_RESET}"
-  echo "Asegúrate de mantener este script dentro de la carpeta 'scripts/'."
-  exit 1
-fi
-
-STATUS_FILE="${WEB_DIR_ABS}/deploy-status.json"
 CONFIG_FILE="${PROJECT_ROOT}/deploy-config.json"
+SOURCE_FILE="${PROJECT_ROOT}/.deploy-source"
+WEB_DIR=""
+WEB_DIR_ABS=""
+STATUS_FILE=""
+DISCOVERED_DIRS=()
 
 # ------------------------------------------------------------------------------
 # 3. ARGUMENTOS DE LÍNEA DE COMANDOS (generados también por la app web)
 # ------------------------------------------------------------------------------
 ACTION=""
+CLI_DIR=""
 CLI_USER=""
 CLI_REPO=""
 CLI_PORT=""
@@ -71,18 +64,19 @@ print_help() {
   cat <<'EOF'
 Uso: ./scripts/deploy.sh [opciones]
 
-Asistente integrado para Ideario Digital (./codigo -> GitHub Pages):
-  (sin argumentos)      Abre el menú interactivo.
-  --preview             Inicia la vista previa local de ./codigo.
-  --deploy              Publica el proyecto en GitHub Pages y actualiza deploy-status.json.
-  --check               Verifica archivos web, workflow, Git y autenticación.
-  --setup               Abre el asistente crear-cuenta-github.sh.
-  --user <usuario>      Usuario de GitHub (ej. ana-dev).
-  --repo <repositorio>  Nombre del repositorio (ej. ideario-digital).
-  --port <puerto>       Puerto para vista previa local (por defecto: 8000).
-  --message "<texto>"   Mensaje del commit para Git.
-  --non-interactive     Usa los parámetros/configuración sin pausas interactivas.
-  -h, --help            Muestra esta ayuda.
+Asistente integrado para publicar sitios estáticos (HTML + CSS + JS -> GitHub Pages):
+  (sin argumentos)       Abre el menú interactivo (permite elegir carpeta web).
+  --preview              Inicia la vista previa local de la carpeta web elegida.
+  --deploy               Publica en GitHub Pages y guarda la carpeta activa en .deploy-source.
+  --check                Verifica archivos web, workflow, Git y autenticación.
+  --setup                Abre el asistente crear-cuenta-github.sh.
+  --dir, --source <dir>  Carpeta con index.html, styles.css y app.js (ej. codigo, codigo1, .).
+  --user <usuario>       Usuario de GitHub (ej. ana-dev).
+  --repo <repositorio>   Nombre del repositorio (ej. ideario-digital).
+  --port <puerto>        Puerto para vista previa local (por defecto: 8000).
+  --message "<texto>"    Mensaje del commit para Git.
+  --non-interactive      Usa los parámetros/configuración sin pausas interactivas.
+  -h, --help             Muestra esta ayuda.
 EOF
 }
 
@@ -103,6 +97,10 @@ while [[ $# -gt 0 ]]; do
     --setup)
       ACTION="setup"
       shift
+      ;;
+    --dir|--source)
+      CLI_DIR="${2:-}"
+      shift 2
       ;;
     --user)
       CLI_USER="${2:-}"
@@ -496,35 +494,217 @@ extract_github_user_repo() {
   fi
 }
 
-check_web_files() {
-  local missing=0
-  for required in "index.html" "styles.css" "app.js"; do
-    if [[ ! -f "${WEB_DIR_ABS}/${required}" ]]; then
-      echo -e "${C_RED}  [FALTA] ${WEB_DIR}/${required}${C_RESET}"
-      missing=1
+normalize_web_dir() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  raw="${raw//\\//}"
+  while [[ "${raw}" == ./* ]]; do
+    raw="${raw#./}"
+  done
+  while [[ "${raw}" == */ && "${raw}" != "/" ]]; do
+    raw="${raw%/}"
+  done
+  if [[ -z "${raw}" || "${raw}" == "." ]]; then
+    printf '.'
+    return 0
+  fi
+  printf '%s' "${raw}"
+}
+
+is_safe_web_dir() {
+  local dir="$1"
+  [[ -n "${dir}" ]] || return 1
+  [[ "${dir}" != /* && "${dir}" != *".."* ]] || return 1
+  local target_abs
+  if [[ "${dir}" == "." ]]; then
+    target_abs="${PROJECT_ROOT}"
+  else
+    target_abs="${PROJECT_ROOT}/${dir}"
+  fi
+  [[ -d "${target_abs}" && -f "${target_abs}/index.html" ]]
+}
+
+set_web_dir() {
+  local dir
+  dir="$(normalize_web_dir "$1")"
+  if ! is_safe_web_dir "${dir}"; then
+    return 1
+  fi
+  WEB_DIR="${dir}"
+  if [[ "${WEB_DIR}" == "." ]]; then
+    WEB_DIR_ABS="${PROJECT_ROOT}"
+  else
+    WEB_DIR_ABS="${PROJECT_ROOT}/${WEB_DIR}"
+  fi
+  STATUS_FILE="${WEB_DIR_ABS}/deploy-status.json"
+  return 0
+}
+
+save_web_dir() {
+  printf '%s\n' "${WEB_DIR}" > "${SOURCE_FILE}"
+}
+
+discover_web_dirs() {
+  DISCOVERED_DIRS=()
+  local entry base
+  for entry in "${PROJECT_ROOT}"/*; do
+    [[ -d "${entry}" ]] || continue
+    base="$(basename "${entry}")"
+    case "${base}" in
+      .*|scripts|documentos|node_modules) continue ;;
+    esac
+    if [[ -f "${entry}/index.html" ]]; then
+      DISCOVERED_DIRS+=("${base}")
     fi
   done
-  return "${missing}"
+  if [[ -f "${PROJECT_ROOT}/index.html" ]]; then
+    DISCOVERED_DIRS+=(".")
+  fi
+}
+
+describe_web_dir_files() {
+  local dir="$1"
+  local abs_dir="${PROJECT_ROOT}/${dir}"
+  [[ "${dir}" == "." ]] && abs_dir="${PROJECT_ROOT}"
+  local tags=()
+  [[ -f "${abs_dir}/index.html" ]] && tags+=("index.html")
+  [[ -f "${abs_dir}/styles.css" ]] && tags+=("styles.css")
+  [[ -f "${abs_dir}/app.js" ]] && tags+=("app.js")
+  local IFS=", "
+  printf '%s' "${tags[*]}"
+}
+
+resolve_initial_web_dir() {
+  discover_web_dirs
+
+  if [[ -n "${CLI_DIR}" ]]; then
+    if ! set_web_dir "${CLI_DIR}"; then
+      echo -e "${C_RED}[ERROR] La carpeta '${CLI_DIR}' no existe o no contiene un archivo 'index.html'.${C_RESET}"
+      if [[ ${#DISCOVERED_DIRS[@]} -gt 0 ]]; then
+        echo -e "${C_YELLOW}Carpetas válidas detectadas:${C_RESET} ${DISCOVERED_DIRS[*]}"
+      fi
+      exit 1
+    fi
+    return 0
+  fi
+
+  local saved_dir=""
+  if [[ -f "${CONFIG_FILE}" ]]; then
+    saved_dir="$(read_json_field "${CONFIG_FILE}" "webDir")"
+    if [[ -n "${saved_dir}" ]] && set_web_dir "${saved_dir}"; then
+      return 0
+    fi
+  fi
+
+  if [[ -f "${SOURCE_FILE}" ]]; then
+    saved_dir="$(tr -d '\r\n' < "${SOURCE_FILE}" || true)"
+    if [[ -n "${saved_dir}" ]] && set_web_dir "${saved_dir}"; then
+      return 0
+    fi
+  fi
+
+  if set_web_dir "codigo"; then
+    return 0
+  fi
+
+  if [[ ${#DISCOVERED_DIRS[@]} -gt 0 ]]; then
+    set_web_dir "${DISCOVERED_DIRS[0]}"
+    return 0
+  fi
+
+  echo -e "${C_RED}[ERROR] No se encontró ninguna carpeta con 'index.html' en: ${PROJECT_ROOT}${C_RESET}"
+  echo "Crea una carpeta (ej. 'codigo' o 'codigo1') con tu archivo index.html y vuelve a intentarlo."
+  exit 1
+}
+
+select_web_dir_interactive() {
+  local prompt_title="${1:-Selecciona la carpeta con tu código HTML, CSS y JS}"
+  discover_web_dirs
+
+  echo ""
+  echo -e "${C_CYAN}${prompt_title}:${C_RESET}"
+  local idx=1
+  local d marker files_desc
+  for d in "${DISCOVERED_DIRS[@]}"; do
+    marker=""
+    [[ "${d}" == "${WEB_DIR}" ]] && marker=" ${C_GREEN}(actual)${C_RESET}"
+    files_desc="$(describe_web_dir_files "${d}")"
+    echo -e "  [${idx}] ${C_BOLD}${d}${C_RESET}  (${files_desc})${marker}"
+    idx=$((idx + 1))
+  done
+  echo "  También puedes escribir el nombre de cualquier subcarpeta (ej. codigo1)."
+  echo ""
+
+  while true; do
+    local choice=""
+    read -r -p "Carpeta a usar [${WEB_DIR}] (número, nombre o Enter para mantener): " choice
+    if [[ -z "${choice}" ]]; then
+      break
+    fi
+
+    local chosen_dir="${choice}"
+    if [[ "${choice}" =~ ^[0-9]+$ ]]; then
+      local pos=$((choice - 1))
+      if (( pos >= 0 && pos < ${#DISCOVERED_DIRS[@]} )); then
+        chosen_dir="${DISCOVERED_DIRS[${pos}]}"
+      else
+        echo -e "${C_RED}[ERROR] Número fuera de rango. Elige entre 1 y ${#DISCOVERED_DIRS[@]}, o escribe el nombre de la carpeta.${C_RESET}"
+        continue
+      fi
+    fi
+
+    if set_web_dir "${chosen_dir}"; then
+      save_web_dir
+      echo -e "${C_GREEN}Carpeta web activa: ./${WEB_DIR}${C_RESET}"
+      break
+    else
+      echo -e "${C_RED}[ERROR] No se encontró '${chosen_dir}/index.html'. Escribe una carpeta válida.${C_RESET}"
+    fi
+  done
+}
+
+check_web_files() {
+  if [[ ! -f "${WEB_DIR_ABS}/index.html" ]]; then
+    echo -e "${C_RED}  [FALTA] ${WEB_DIR}/index.html (archivo principal obligatorio)${C_RESET}"
+    return 1
+  fi
+  return 0
 }
 
 run_diagnostics() {
   print_banner "DIAGNÓSTICO DE INTEGRACIÓN Y DEPLOY — Ideario Digital"
-  echo "  Carpeta raíz: ${PROJECT_ROOT}"
-  echo "  Carpeta web:  ${WEB_DIR}/"
+  echo "  Carpeta raíz:       ${PROJECT_ROOT}"
+  echo "  Carpeta web activa: ./${WEB_DIR}/"
+  if [[ ${#DISCOVERED_DIRS[@]} -gt 0 ]]; then
+    echo "  Carpetas detectadas: ${DISCOVERED_DIRS[*]}"
+  fi
   echo ""
 
   local ok=0
-  for f in "index.html" "styles.css" "app.js" "deploy-status.json"; do
+  if [[ -f "${WEB_DIR_ABS}/index.html" ]]; then
+    echo -e "  ${C_GREEN}[OK]${C_RESET} ${WEB_DIR}/index.html"
+  else
+    echo -e "  ${C_RED}[FALTA]${C_RESET} ${WEB_DIR}/index.html"
+    ok=1
+  fi
+
+  for f in "styles.css" "app.js"; do
     if [[ -f "${WEB_DIR_ABS}/${f}" ]]; then
       echo -e "  ${C_GREEN}[OK]${C_RESET} ${WEB_DIR}/${f}"
     else
-      echo -e "  ${C_YELLOW}[AVISO]${C_RESET} Falta ${WEB_DIR}/${f}"
-      [[ "$f" != "deploy-status.json" ]] && ok=1
+      echo -e "  ${C_YELLOW}[INFO]${C_RESET} No se encontró ${WEB_DIR}/${f} (opcional si usas otros nombres o CSS/JS embebido)"
     fi
   done
 
+  if [[ -f "${SOURCE_FILE}" ]]; then
+    echo -e "  ${C_GREEN}[OK]${C_RESET} .deploy-source -> $(tr -d '\r\n' < "${SOURCE_FILE}")"
+  else
+    echo -e "  ${C_YELLOW}[INFO]${C_RESET} .deploy-source se creará automáticamente al seleccionar o publicar"
+  fi
+
   if [[ -f "${PROJECT_ROOT}/.github/workflows/deploy-pages.yml" ]]; then
-    echo -e "  ${C_GREEN}[OK]${C_RESET} .github/workflows/deploy-pages.yml (publica ./codigo automáticamente)"
+    echo -e "  ${C_GREEN}[OK]${C_RESET} .github/workflows/deploy-pages.yml (publica ./${WEB_DIR} automáticamente)"
   else
     echo -e "  ${C_YELLOW}[AVISO]${C_RESET} No se encontró .github/workflows/deploy-pages.yml"
   fi
@@ -610,7 +790,11 @@ run_diagnostics() {
 }
 
 run_local_preview() {
-  print_banner "Iniciando vista previa local de Ideario Digital (./${WEB_DIR})"
+  if [[ "${NON_INTERACTIVE}" != "true" && -z "${CLI_DIR}" && ${#DISCOVERED_DIRS[@]} -gt 1 ]]; then
+    select_web_dir_interactive "Elige qué carpeta de código deseas previsualizar"
+  fi
+
+  print_banner "Iniciando vista previa local (./${WEB_DIR})"
   local port="${CFG_PORT:-8000}"
 
   if ! [[ "${port}" =~ ^[0-9]+$ ]] || (( port < 1024 || port > 65535 )); then
@@ -636,10 +820,14 @@ run_local_preview() {
 }
 
 run_github_deploy() {
-  print_banner "Publicando Ideario Digital gratis en GitHub Pages"
+  if [[ "${NON_INTERACTIVE}" != "true" && -z "${CLI_DIR}" && ${#DISCOVERED_DIRS[@]} -gt 1 ]]; then
+    select_web_dir_interactive "Elige qué carpeta de código (HTML + CSS + JS) deseas publicar"
+  fi
+
+  print_banner "Publicando ./${WEB_DIR} gratis en GitHub Pages"
 
   if ! check_web_files; then
-    echo -e "${C_RED}[ERROR] Faltan archivos principales de la aplicación web en ./${WEB_DIR}.${C_RESET}"
+    echo -e "${C_RED}[ERROR] Falta 'index.html' en la carpeta seleccionada (./${WEB_DIR}).${C_RESET}"
     exit 1
   fi
 
@@ -837,19 +1025,23 @@ run_github_deploy() {
     fi
   fi
 
-  # Paso 5: Actualizar manifiesto compartido ./codigo/deploy-status.json
+  # Paso 5: Guardar carpeta seleccionada (.deploy-source) y sincronizar deploy-status.json si aplica
   echo ""
-  echo -e "${C_CYAN}[3/6] Sincronizando metadatos de publicación en ${WEB_DIR}/deploy-status.json...${C_RESET}"
-  write_deploy_status \
-    "deployed" \
-    "${GH_USER}" \
-    "${GH_REPO}" \
-    "${public_url}" \
-    "${repo_url}" \
-    "${settings_pages_url}" \
-    "${CFG_PORT:-8000}" \
-    "${commit_msg}" \
-    "${deploy_method}"
+  echo -e "${C_CYAN}[3/6] Guardando carpeta web activa ('${WEB_DIR}') en .deploy-source...${C_RESET}"
+  save_web_dir
+  if [[ -f "${STATUS_FILE}" || "${WEB_DIR}" == "codigo" ]]; then
+    echo -e "${C_CYAN}      Sincronizando metadatos de publicación en ${WEB_DIR}/deploy-status.json...${C_RESET}"
+    write_deploy_status \
+      "deployed" \
+      "${GH_USER}" \
+      "${GH_REPO}" \
+      "${public_url}" \
+      "${repo_url}" \
+      "${settings_pages_url}" \
+      "${CFG_PORT:-8000}" \
+      "${commit_msg}" \
+      "${deploy_method}"
+  fi
 
   # Paso 6: Preparar archivos (git add) y crear commit
   echo -e "${C_CYAN}[4/6] Empaquetando archivos (git add . + git commit)...${C_RESET}"
@@ -935,10 +1127,13 @@ EOF
   echo -e "  Tu dirección URL pública:"
   echo -e "  ${C_GREEN}${C_BOLD}${public_url:-Revisa Settings -> Pages en GitHub}${C_RESET}"
   echo ""
+  echo "  - Carpeta web publicada:   ./${WEB_DIR} (guardada en .deploy-source)"
   echo "  - Estado GitHub Pages:     ${pages_auto_note}"
   echo "  - Copiada al portapapeles: ${clip_msg}"
   echo "  - Guardada también en:     MI-URL-PUBLICA.txt"
-  echo "  - Web sincronizada en:     ${WEB_DIR}/deploy-status.json"
+  if [[ -f "${STATUS_FILE}" ]]; then
+    echo "  - Web sincronizada en:     ${WEB_DIR}/deploy-status.json"
+  fi
   echo ""
   echo -e "${C_YELLOW}  SI ES TU PRIMER DEPLOY SIN 'gh', ACTIVA PAGES EN 3 CLICS:${C_RESET}"
   echo "    1. Abre: ${settings_pages_url}"
@@ -958,6 +1153,7 @@ EOF
 # ------------------------------------------------------------------------------
 # 5. EJECUCIÓN DIRECTA POR FLAG O MENÚ INTERACTIVO
 # ------------------------------------------------------------------------------
+resolve_initial_web_dir
 load_saved_config
 
 if [[ "${ACTION}" == "preview" ]]; then
@@ -978,46 +1174,58 @@ elif [[ "${ACTION}" == "setup" ]]; then
   exit 1
 fi
 
-print_banner "IDEARIO DIGITAL — Asistente de Deploy Linux / macOS (.sh)"
-echo "Carpeta del proyecto: ${PROJECT_ROOT}"
-echo "Aplicación web:       ./${WEB_DIR}/index.html"
-if [[ -n "${CFG_USER}" ]]; then
-  echo -e "Configuración activa: ${C_GREEN}${CFG_USER}/${CFG_REPO:-ideario-digital}${C_RESET}"
-fi
-echo ""
-echo "  [1] Vista previa local (probar ./${WEB_DIR} en tu navegador antes de publicar)"
-echo "  [2] Publicar GRATIS en GitHub Pages y obtener mi URL pública"
-echo "  [3] Verificar proyecto y configuración (diagnóstico)"
-echo "  [4] Crear/configurar cuenta de GitHub (asistente paso a paso)"
-echo "  [5] Salir"
-echo ""
-read -r -p "Elige una opción (1, 2, 3, 4 o 5): " OPCION
+while true; do
+  print_banner "ASISTENTE DE DEPLOY — Linux / macOS (.sh)"
+  echo "Carpeta del proyecto: ${PROJECT_ROOT}"
+  echo -e "Carpeta web activa:   ${C_GREEN}./${WEB_DIR}/${C_RESET} (index.html)"
+  if [[ ${#DISCOVERED_DIRS[@]} -gt 1 ]]; then
+    echo "Carpetas disponibles: ${DISCOVERED_DIRS[*]}"
+  fi
+  if [[ -n "${CFG_USER}" ]]; then
+    echo -e "Configuración activa: ${C_GREEN}${CFG_USER}/${CFG_REPO:-ideario-digital}${C_RESET}"
+  fi
+  echo ""
+  echo "  [1] Vista previa local (probar ./${WEB_DIR} en tu navegador antes de publicar)"
+  echo "  [2] Publicar GRATIS en GitHub Pages y obtener mi URL pública"
+  echo "  [3] Cambiar carpeta de código web (actual: ./${WEB_DIR})"
+  echo "  [4] Verificar proyecto y configuración (diagnóstico)"
+  echo "  [5] Crear/configurar cuenta de GitHub (asistente paso a paso)"
+  echo "  [6] Salir"
+  echo ""
+  read -r -p "Elige una opción (1-6): " OPCION
 
-case "${OPCION}" in
-  1)
-    run_local_preview
-    ;;
-  2)
-    run_github_deploy
-    ;;
-  3)
-    run_diagnostics
-    ;;
-  4)
-    if [[ -f "${SCRIPT_DIR}/crear-cuenta-github.sh" ]]; then
-      chmod +x "${SCRIPT_DIR}/crear-cuenta-github.sh"
-      exec "${SCRIPT_DIR}/crear-cuenta-github.sh"
-    else
-      echo -e "${C_RED}[ERROR] No se encontró scripts/crear-cuenta-github.sh${C_RESET}"
-      exit 1
-    fi
-    ;;
-  5)
-    echo "¡Hasta pronto! Revisa GUIA-DEPLOY.md si necesitas ayuda."
-    exit 0
-    ;;
-  *)
-    echo -e "${C_RED}Opción inválida. Ejecuta ./scripts/deploy.sh y elige una opción del 1 al 5.${C_RESET}"
-    exit 1
-    ;;
-esac
+  case "${OPCION}" in
+    1)
+      run_local_preview
+      break
+      ;;
+    2)
+      run_github_deploy
+      break
+      ;;
+    3)
+      select_web_dir_interactive "Cambiar carpeta activa de código HTML, CSS y JS"
+      load_saved_config
+      ;;
+    4)
+      run_diagnostics
+      break
+      ;;
+    5)
+      if [[ -f "${SCRIPT_DIR}/crear-cuenta-github.sh" ]]; then
+        chmod +x "${SCRIPT_DIR}/crear-cuenta-github.sh"
+        exec "${SCRIPT_DIR}/crear-cuenta-github.sh"
+      else
+        echo -e "${C_RED}[ERROR] No se encontró scripts/crear-cuenta-github.sh${C_RESET}"
+        exit 1
+      fi
+      ;;
+    6)
+      echo "¡Hasta pronto! Revisa documentos/GUIA-DEPLOY.md si necesitas ayuda."
+      exit 0
+      ;;
+    *)
+      echo -e "${C_RED}Opción inválida. Elige un número del 1 al 6.${C_RESET}"
+      ;;
+  esac
+done
